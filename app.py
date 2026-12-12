@@ -2,6 +2,7 @@ import base64
 from datetime import datetime
 import hashlib
 import io
+import time
 from zoneinfo import ZoneInfo
 import zipfile
 import pandas as pd
@@ -112,7 +113,6 @@ def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
 
 # --- 3. PARSARE INTELIGENTĂ PE BAZA STRUCTURII REALE XTB & KRAKEN ---
 def curata_tabel_xtb(df):
-    # Elimină coloanele complet goale (Unnamed) și rândurile de Total
     df = df.loc[:, [c for c in df.columns if pd.notna(c) and not str(c).startswith("Unnamed")]]
     df = df.dropna(how="all").reset_index(drop=True)
     if df.empty:
@@ -159,19 +159,15 @@ def identifica_destinatie(df, sheet_name):
     cols = [str(c).lower().strip() for c in df.columns]
     s_low = str(sheet_name).lower()
 
-    # 1. Kraken Ledger
     if "txid" in cols and "asset" in cols:
         return "KRAKEN", "kraken_ledger.csv"
 
-    # 2. XTB Cash Operations (Depuneri, Dividende, Taxe)
     if "cash" in s_low or ("id" in cols and "comment" in cols and "amount" in cols):
         return "XTB Cash", "xtb_cash.csv"
 
-    # 3. XTB Open Positions
     if "open" in s_low or ("position" in cols and "close price" not in cols and "symbol" in cols):
         return "XTB Open", "xtb_open.csv"
 
-    # 4. XTB Closed Positions
     if "closed" in s_low or ("position" in cols and "close price" in cols):
         return "XTB Closed", "xtb_closed.csv"
 
@@ -218,7 +214,6 @@ def proceseaza_fisiere(fisiere_incarcate):
             mesaje.append(f"❌ Eroare la parsarea `{nume_brut}`: {e}")
             continue
 
-        # Extrage numărul contului XTB din numele fișierului (ex: EUR_51737181 sau CRYPTO_56862589)
         cont_tag = nume_brut.split("/")[-1].split("_20")[0]
 
         for nume, sheet_name, df_nou in tabele:
@@ -281,13 +276,18 @@ if st.button(label_btn):
         st.session_state.eroare_import = False
     st.rerun()
 
-for msg in st.session_state.mesaje_import:
-    if msg.startswith("✅"):
-        st.success(msg)
-    elif msg.startswith("ℹ️"):
-        st.info(msg)
-    else:
-        st.error(msg)
+if st.session_state.mesaje_import:
+    for msg in st.session_state.mesaje_import:
+        if msg.startswith("✅"):
+            st.success(msg)
+        elif msg.startswith("ℹ️"):
+            st.info(msg)
+        else:
+            st.error(msg)
+    if not st.session_state.eroare_import:
+        time.sleep(5)
+        st.session_state.mesaje_import = list()
+        st.rerun()
 
 if st.session_state.arata_import:
     fisiere = st.file_uploader(
