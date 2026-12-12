@@ -81,28 +81,25 @@ def calculeaza_total_depuneri():
 def calculeaza_total_investit():
     investit_xtb = 0.0
     investit_kraken = 0.0
-    curs_usd = get_curs_eurusd()
 
+    # 1. XTB: Luăm direct coloana 'Purchase value' (deja convertită în EUR de XTB)
     df_xtb, _ = github_get_csv("date_xtb.csv")
     if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
         df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"]
-        if not df_open.empty and "Volume" in df_open.columns and "Open price" in df_open.columns:
-            for _, row in df_open.iterrows():
-                vol = pd.to_numeric(str(row["Volume"]).replace(",", "."), errors="coerce") or 0.0
-                pret = pd.to_numeric(str(row["Open price"]).replace(",", "."), errors="coerce") or 0.0
-                val = vol * pret
-                simbol = str(row.get("Symbol", "")).upper()
-                if simbol.endswith(".US"):
-                    val = val / curs_usd
-                investit_xtb += val
+        if not df_open.empty:
+            col_val = next((c for c in df_open.columns if "purchase" in str(c).lower()), None)
+            if col_val:
+                sume = pd.to_numeric(df_open[col_val].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
+                investit_xtb = float(sume.sum())
 
+    # 2. Kraken: Soldul net investit în EUR (Cumpărări EUR minus Vânzări EUR)
     df_krk, _ = github_get_csv("date_kraken.csv")
     if not df_krk.empty and "type" in df_krk.columns and "amount" in df_krk.columns:
         tranzactii = df_krk[df_krk["type"].astype(str).str.lower() == "trade"]
         if "asset" in tranzactii.columns:
             tranzactii = tranzactii[tranzactii["asset"].astype(str).str.upper().str.contains("EUR")]
         sume = pd.to_numeric(tranzactii["amount"].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
-        investit_kraken = float(abs(sume[sume < 0].sum()))
+        investit_kraken = max(0.0, float(-sume.sum()))
 
     return investit_xtb + investit_kraken
 
