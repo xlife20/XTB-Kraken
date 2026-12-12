@@ -78,7 +78,7 @@ def casuta_status_burse():
     )
     st.markdown(css + html, unsafe_allow_html=True)
 
-# --- 2. SINCRONIZARE GITHUB ---
+# --- 2. SINCRONIZARE GITHUB (DOAR 2 CSV-URI: date_xtb.csv & date_kraken.csv) ---
 def github_get_csv(filepath):
     token = st.secrets.get("GITHUB_TOKEN", "")
     repo = st.secrets.get("GITHUB_REPO", "xlife20/XTB-Kraken")
@@ -160,16 +160,13 @@ def identifica_destinatie(df, sheet_name):
     s_low = str(sheet_name).lower()
 
     if "txid" in cols and "asset" in cols:
-        return "KRAKEN", "kraken_ledger.csv"
-
+        return "KRAKEN", "date_kraken.csv"
     if "cash" in s_low or ("id" in cols and "comment" in cols and "amount" in cols):
-        return "XTB Cash", "xtb_cash.csv"
-
+        return "XTB Cash", "date_xtb.csv"
     if "open" in s_low or ("position" in cols and "close price" not in cols and "symbol" in cols):
-        return "XTB Open", "xtb_open.csv"
-
+        return "XTB Open", "date_xtb.csv"
     if "closed" in s_low or ("position" in cols and "close price" in cols):
-        return "XTB Closed", "xtb_closed.csv"
+        return "XTB Closed", "date_xtb.csv"
 
     return "NECUNOSCUT", ""
 
@@ -227,7 +224,8 @@ def proceseaza_fisiere(fisiere_incarcate):
                 continue
 
             df_nou["_cont"] = cont_tag
-            df_nou["_hash_unic"] = genereaza_amprenta(df_nou, cont_tag)
+            df_nou["_tip_raport"] = eticheta
+            df_nou["_hash_unic"] = genereaza_amprenta(df_nou, f"{cont_tag}_{eticheta}")
 
             df_vechi, sha = github_get_csv(fisier_tinta)
             if not df_vechi.empty and "_hash_unic" in df_vechi.columns:
