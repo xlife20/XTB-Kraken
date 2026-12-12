@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 import yfinance as yf
 
-st.set_page_config(page_title="Status Burse Live", page_icon="🏦", layout="centered")
+st.set_page_config(page_title="Status Burse Live", page_icon="🏦", layout="wide")
 
 @st.cache_data(ttl=60)
 def get_date_indice(ticker):
@@ -77,17 +77,29 @@ def casuta_status_burse():
 .stApp {{
     background-color: #0b111e;
 }}
+/* Elimină marginile mari de sus și stânga din Streamlit pentru ancorare în colț */
+.block-container {{
+    padding-top: 1.2rem !important;
+    padding-left: 1.2rem !important;
+    padding-right: 1rem !important;
+    max-width: 100% !important;
+}}
+header[data-testid="stHeader"] {{
+    background: transparent;
+}}
+.widget-wrapper {{
+    width: 100%;
+    max-width: 300px;
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: #f1f5f9;
+}}
 .card-box {{
     background: #132238;
     border: 1px solid #26436c;
     border-radius: 10px;
     padding: 8px 11px;
-    width: 100%;
-    max-width: 295px;
-    margin: 0 auto;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-    color: #f1f5f9;
     box-sizing: border-box;
 }}
 .header-bar {{
@@ -121,7 +133,7 @@ def casuta_status_burse():
 }}
 .row-item.no-border {{
     border-bottom: none;
-    padding-bottom: 2px;
+    padding-bottom: 1px;
 }}
 .row-flex {{
     display: flex;
@@ -193,28 +205,27 @@ def casuta_status_burse():
     background: linear-gradient(90deg, #10b981, #34d399);
     border-radius: 2px;
 }}
-.indices-panel {{
+/* 3 căsuțe separate sub panoul principal */
+.indices-grid {{
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    background: #0d1626;
-    border: 1px solid #1e3a5f;
-    border-radius: 6px;
-    padding: 4px 2px;
-    margin-top: 5px;
+    gap: 6px;
+    margin-top: 6px;
+}}
+.idx-card {{
+    background: #132238;
+    border: 1px solid #26436c;
+    border-radius: 8px;
+    padding: 5px 4px;
     text-align: center;
-}}
-.idx-col {{
-    border-right: 1px solid #1e3a5f;
-    padding: 0 2px;
-}}
-.idx-col:last-child {{
-    border-right: none;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
 }}
 .idx-name {{
     font-size: 8.5px;
     font-weight: 700;
-    color: #94a3b8;
-    letter-spacing: 0.2px;
+    color: #93c5fd;
+    letter-spacing: 0.3px;
+    margin-bottom: 1px;
 }}
 .idx-price {{
     font-size: 11px;
@@ -229,6 +240,7 @@ def casuta_status_burse():
 }}
 </style>
 
+<div class="widget-wrapper">
 <div class="card-box">
 <div class="header-bar">
 <div class="header-title">🏦 STATUS BURSE LIVE</div>
@@ -256,17 +268,18 @@ def casuta_status_burse():
 <div class="status-right"><span class="pill pill-green"><span class="dot dot-green"></span>24/7 ACTIVĂ</span></div>
 </div>
 </div>
+</div>
 
-<div class="indices-panel">
-<div class="idx-col">
+<div class="indices-grid">
+<div class="idx-card">
 <div class="idx-name">S&P 500</div>
 {sp}
 </div>
-<div class="idx-col">
+<div class="idx-card">
 <div class="idx-name">NASDAQ</div>
 {nas}
 </div>
-<div class="idx-col">
+<div class="idx-card">
 <div class="idx-name">VIX</div>
 {vix}
 </div>
