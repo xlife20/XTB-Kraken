@@ -1,6 +1,9 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
+import streamlit as st
 import yfinance as yf
+
+st.set_page_config(page_title="XTB-Kraken Status", page_icon="🏦")
 
 
 def get_variatie_indice(ticker):
@@ -37,17 +40,15 @@ def status_bolsa_madrid(acum_es):
 
 
 def status_piete():
-    # Fusuri orare reale (gestionează automat ora de vară/iarnă)
     acum_es = datetime.now(ZoneInfo("Europe/Madrid"))
     acum_us = datetime.now(ZoneInfo("America/New_York"))
-
     linie_ora = (
         f"🕒 {acum_es.strftime('%H:%M')} 🇪🇸 / {acum_us.strftime('%H:%M')} 🇺🇸"
     )
 
-    # 1. Weekend (5 = Sâmbătă, 6 = Duminică)
+    # 1. Weekend
     if acum_es.weekday() >= 5:
-        return f"🟥 Weekend 💤 Wall Street închis\n{linie_ora}"
+        return f"🟥 Weekend 💤 Wall Street închis\n\n{linie_ora}"
 
     minute_es = acum_es.hour * 60 + acum_es.minute
     deschidere_ws = 15 * 60 + 30  # 15:30
@@ -58,8 +59,8 @@ def status_piete():
         ramase = deschidere_ws - minute_es
         madrid_txt = status_bolsa_madrid(acum_es)
         return (
-            f"🕓 Wall Street se deschide în {ramase // 60}h{ramase % 60:02d}m ⏳\n"
-            f"{linie_ora}\n"
+            f"🕓 Wall Street se deschide în {ramase // 60}h{ramase % 60:02d}m ⏳\n\n"
+            f"{linie_ora}\n\n"
             f"⚖️ Bolsa Madrid {madrid_txt}"
         )
 
@@ -77,18 +78,20 @@ def status_piete():
         vix = get_variatie_indice("^VIX")
 
         return (
-            f"🏦 Wall Street LIVE 🏦  •  ⏱️ Se închide în {ramase // 60}h{ramase % 60:02d}m\n"
-            f"{bloc}  ({prog}/7h)\n"
-            f"⚖️ Bolsa Madrid {madrid_txt}\n"
-            f"S&P {sp} • NAS {nas} • VIX {vix}\n"
+            f"🏦 Wall Street LIVE 🏦  •  ⏱️ Se închide în {ramase // 60}h{ramase % 60:02d}m\n\n"
+            f"{bloc}  ({prog}/7h)\n\n"
+            f"⚖️ Bolsa Madrid {madrid_txt}\n\n"
+            f"S&P {sp} • NAS {nas} • VIX {vix}\n\n"
             f"{linie_ora}"
         )
 
     # 4. După închiderea Wall Street
     else:
-        return f"🏦 Wall Street s-a închis 💤\n{linie_ora}"
+        return f"🏦 Wall Street s-a închis 💤\n\n{linie_ora}"
 
 
-# Afișare rezultat
-if __name__ == "__main__":
-    print(status_piete())
+# Afișare într-o căsuță elegantă în Streamlit
+st.info(status_piete())
+
+if st.button("🔄 Actualizează"):
+    st.rerun()
