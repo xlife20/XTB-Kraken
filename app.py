@@ -153,10 +153,12 @@ def construieste_tabel_xtb_real(df_xtb):
     cursuri_live = get_curs_live_eur()
     randuri = list()
 
-    col_ticker = "Ticker" if "Ticker" in df_open.columns else ("Symbol" if "Symbol" in df_open.columns else df_open.columns[1])
-    col_inst = "Instrument" if "Instrument" in df_open.columns else col_ticker
-    col_pret = "Open Price" if "Open Price" in df_open.columns else "Open price"
-    col_purch = "Purchase Value" if "Purchase Value" in df_open.columns else None
+    col_ticker = next((c for c in df_open.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), df_open.columns[1])
+    col_inst = next((c for c in df_open.columns if "instrument" in str(c).lower()), col_ticker)
+    col_pret = next((c for c in df_open.columns if "open" in str(c).lower() and "price" in str(c).lower()), None)
+    if not col_pret:
+        col_pret = next((c for c in df_open.columns if "price" in str(c).lower() and "close" not in str(c).lower() and "market" not in str(c).lower()), "Open Price")
+    col_purch = next((c for c in df_open.columns if "purchase" in str(c).lower()), None)
 
     df_open["vol_num"] = pd.to_numeric(df_open["Volume"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
     df_open["pret_num"] = pd.to_numeric(df_open[col_pret].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
