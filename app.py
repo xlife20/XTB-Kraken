@@ -158,12 +158,19 @@ def construieste_tabel_xtb_real(df_xtb):
     cursuri_live = get_curs_live_eur()
     randuri = list()
 
-    # Grupăm pozițiile pe simbol XTB (în caz că ai cumpărat aceeași acțiune de mai multe ori)
-    df_open["vol_num"] = pd.to_numeric(df_open["Volume"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
-    df_open["pret_num"] = pd.to_numeric(df_open["Open price"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+    col_sym = next((c for c in df_open.columns if any(k in str(c).lower() for k in ["symbol", "símbolo", "instrument", "ticker"])), None)
+    col_vol = next((c for c in df_open.columns if any(k in str(c).lower() for k in ["volume", "volumen", "cant", "lot"])), None)
+    col_prt = next((c for c in df_open.columns if any(k in str(c).lower() for k in ["open price", "precio de apertura", "open", "pret"])), None)
+
+    if not col_sym or not col_vol or not col_prt:
+        st.error(f"Coloane găsite în XTB Open: {list(df_open.columns)}")
+        return pd.DataFrame()
+
+    df_open["vol_num"] = pd.to_numeric(df_open[col_vol].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+    df_open["pret_num"] = pd.to_numeric(df_open[col_prt].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
     df_open = df_open[df_open["vol_num"] > 0]
 
-    for sim_xtb, grup in df_open.groupby("Symbol", sort=False):
+    for sim_xtb, grup in df_open.groupby(col_sym, sort=False):
         sim_xtb_str = str(sim_xtb).strip()
         yf_sym = xtb_to_yf_ticker(sim_xtb_str)
         actiuni = float(grup["vol_num"].sum())
