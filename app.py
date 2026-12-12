@@ -305,72 +305,26 @@ if st.session_state.arata_import:
                     st.session_state.eroare_import = True
                     st.session_state.arata_import = True
                 st.rerun()
-                # --- 5. CELE 3 BENZI ORIZONTALE (b1, b2, b3) SUB BUTONUL DE IMPORT ---
-@st.cache_data(ttl=120)
-def incarca_date_portofoliu():
-    df_xtb, _ = github_get_csv("date_xtb.csv")
-    df_kraken, _ = github_get_csv("date_kraken.csv")
-    return df_xtb, df_kraken
+                # --- 5. CELE 3 BUTOANE (b1, b2, b3) CU LINII ALBE ---
+st.markdown(
+    "<hr style='border: none; border-top: 2px solid #ffffff; margin: 12px 0;'>",
+    unsafe_allow_html=True,
+)
+st.button("b1", key="btn_b1")
 
-def afiseaza_benzi_dashboard():
-    df_xtb, df_kraken = incarca_date_portofoliu()
+st.markdown(
+    "<hr style='border: none; border-top: 2px solid #ffffff; margin: 12px 0;'>",
+    unsafe_allow_html=True,
+)
+st.button("b2", key="btn_b2")
 
-    st.markdown("""<style>
-    .banda-box {
-        background: #132238;
-        border: 1px solid #26436c;
-        border-radius: 8px;
-        padding: 12px 16px;
-        margin-top: 10px;
-        margin-bottom: 10px;
-        width: 100%;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-    }
-    .banda-titlu {
-        font-size: 12px;
-        font-weight: 700;
-        color: #93c5fd;
-        margin-bottom: 8px;
-        border-bottom: 1px solid #1e3a5f;
-        padding-bottom: 4px;
-    }
-    </style>""", unsafe_allow_html=True)
+st.markdown(
+    "<hr style='border: none; border-top: 2px solid #ffffff; margin: 12px 0;'>",
+    unsafe_allow_html=True,
+)
+st.button("b3", key="btn_b3")
 
-    # --- BANDA 1 (b1) ---
-    st.markdown("<div class='banda-box'><div class='banda-titlu'>📊 B1 — REZUMAT CONTURI (XTB + KRAKEN)</div>", unsafe_allow_html=True)
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Înregistrări XTB", len(df_xtb) if not df_xtb.empty else 0)
-    c2.metric("Înregistrări Kraken", len(df_kraken) if not df_kraken.empty else 0)
-    c3.metric("Conturi Active", "EUR + CRYPTO" if not df_xtb.empty else "—")
-    c4.metric("Status Sincronizare", "🟢 Conectat" if (not df_xtb.empty or not df_kraken.empty) else "⏳ Fără date")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    # --- BANDA 2 (b2) ---
-    st.markdown("<div class='banda-box'><div class='banda-titlu'>💼 B2 — POZIȚII & ACTIVE</div>", unsafe_allow_html=True)
-    if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
-        df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"].drop(columns=["_hash_unic", "_tip_raport"], errors="ignore")
-        if not df_open.empty:
-            st.dataframe(df_open, use_container_width=True, hide_index=True)
-        else:
-            st.caption("Nu există poziții deschise în XTB.")
-    else:
-        st.caption("Importă fișierele pentru a afișa datele în B2.")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    # --- BANDA 3 (b3) ---
-    st.markdown("<div class='banda-box'><div class='banda-titlu'>📜 B3 — ISTORIC OPERAȚIUNI (XTB & KRAKEN)</div>", unsafe_allow_html=True)
-    tab_xtb, tab_kraken = st.tabs(["🏦 XTB Istoric & Cash", "₿ Kraken Ledger"])
-    with tab_xtb:
-        if not df_xtb.empty:
-            st.dataframe(df_xtb.drop(columns=["_hash_unic"], errors="ignore"), use_container_width=True, hide_index=True)
-        else:
-            st.caption("Nicio înregistrare XTB.")
-    with tab_kraken:
-        if not df_kraken.empty:
-            st.dataframe(df_kraken.drop(columns=["_hash_unic"], errors="ignore"), use_container_width=True, hide_index=True)
-        else:
-            st.caption("Nicio înregistrare Kraken.")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-afiseaza_benzi_dashboard()
-
+st.markdown(
+    "<hr style='border: none; border-top: 2px solid #ffffff; margin: 12px 0;'>",
+    unsafe_allow_html=True,
+)
