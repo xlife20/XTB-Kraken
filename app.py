@@ -218,100 +218,49 @@ def proceseaza_fisiere(fisiere_incarcate):
     if not extrase:
         return False, ["❌ Nu s-au găsit fișiere valide (CSV, XLSX, XLS, XML) în selecție."]
 
-    for nume, b_data in extrase:
+        for nume_brut, b_data in extrase:
         try:
-            df_nou = citeste_tabel(nume, b_data)
+            tabele = citeste_tabel(nume_brut, b_data)
         except Exception as e:
             are_eroare = True
-            mesaje.append(f"❌ Eroare la parsarea `{nume}`: {e}")
+            mesaje.append(f"❌ Eroare la parsarea `{nume_brut}`: {e}")
             continue
 
-        if df_nou.empty:
+        if not tabele:
             are_eroare = True
-            mesaje.append(f"❌ Nu am putut citi date din `{nume}`.")
+            mesaje.append(f"❌ Nu am găsit tabele cu tranzacții în `{nume_brut}`.")
             continue
 
-        df_nou = df_nou.dropna(how="all").reset_index(drop=True)
-        platforma = detecteaza_platforma(df_nou)
-
-        if platforma == "NECUNOSCUT":
-            are_eroare = True
-            mesaje.append(f"❌ Format nerecunoscut (nu pare XTB sau Kraken) pentru `{nume}`.")
-            continue
-
-        fisier_tinta = "date_xtb.csv" if platforma == "XTB" else "date_kraken.csv"
-        df_nou["_hash_unic"] = genereaza_amprenta(df_nou)
-
-        df_vechi, sha = github_get_csv(fisier_tinta)
-        if not df_vechi.empty and "_hash_unic" in df_vechi.columns:
-            deja_existente = set(df_vechi["_hash_unic"])
-            randuri_noi = df_nou[~df_nou["_hash_unic"].isin(deja_existente)]
-            df_final = pd.concat([df_vechi, randuri_noi], ignore_index=True)
-            adaugate = len(randuri_noi)
-        else:
-            df_final = df_nou
-            adaugate = len(df_nou)
-
-        if adaugate > 0:
-            ok, err_msg = github_save_csv(fisier_tinta, df_final, sha, f"Import {platforma}: +{adaugate} randuri")
-            if ok:
-                mesaje.append(f"✅ **{platforma}** (`{nume}`): +{adaugate} înregistrări noi în `{fisier_tinta}` (Total: {len(df_final)}).")
-            else:
+        for nume, df_nou in tabele:
+            df_nou = df_nou.dropna(how="all").reset_index(drop=True)
+            if df_nou.empty:
+                continue
+            platforma = detecteaza_platforma(df_nou)
+            if platforma == "NECUNOSCUT":
                 are_eroare = True
-                mesaje.append(f"❌ **{platforma}** (`{nume}`): {err_msg}")
-        else:
-            mesaje.append(f"ℹ️ **{platforma}** (`{nume}`): Datele există deja în `{fisier_tinta}` (0 duplicate).")
+                mesaje.append(f"❌ Format nerecunoscut pentru `{nume}`.")
+                continue
 
-    return (not are_eroare), mesaje
+            fisier_tinta = "date_xtb.csv" if platforma == "XTB" else "date_kraken.csv"
+            df_nou["_hash_unic"] = genereaza_amprenta(df_nou)
+            df_nou["_sursa_foaie"] = nume
 
-# --- 4. AFIȘARE INTERFAȚĂ & BUTON IMPORT MANUAL ---
-casuta_status_burse()
+            df_vechi, sha = github_get_csv(fisier_tinta)
+            if not df_vechi.empty and "_hash_unic" in df_vechi.columns:
+                deja_existente = set(df_vechi["_hash_unic"])
+                randuri_noi = df_nou[~df_nou["_hash_unic"].isin(deja_existente)]
+                df_final = pd.concat([df_vechi, randuri_noi], ignore_index=True)
+                adaugate = len(randuri_noi)
+            else:
+                df_final = df_nou
+                adaugate = len(df_nou)
 
-if "arata_import" not in st.session_state:
-    st.session_state.arata_import = False
-if "eroare_import" not in st.session_state:
-    st.session_state.eroare_import = False
-if "mesaje_import" not in st.session_state:
-    st.session_state.mesaje_import = list()
-
-if st.session_state.eroare_import:
-    st.markdown(
-        "<style>div.stButton > button:first-child { background-color:#7f1d1d !important; color:#fca5a5 !important; border:1px solid #ef4444 !important; }</style>",
-        unsafe_allow_html=True,
-    )
-    label_btn = "⚠️ Eroare Import (Închide)" if st.session_state.arata_import else "⚠️ Eroare Import — Reîncearcă"
-else:
-    label_btn = "✖ Închide Import" if st.session_state.arata_import else "📥 Importă Fișiere"
-
-if st.button(label_btn):
-    st.session_state.arata_import = not st.session_state.arata_import
-    if not st.session_state.arata_import:
-        st.session_state.eroare_import = False
-    st.rerun()
-
-for msg in st.session_state.mesaje_import:
-    if msg.startswith("✅"):
-        st.success(msg)
-    elif msg.startswith("ℹ️"):
-        st.info(msg)
-    else:
-        st.error(msg)
-
-if st.session_state.arata_import:
-    fisiere = st.file_uploader(
-        "Selectează unul sau mai multe fișiere (ZIP, XLSX, XLS, CSV, XML) din XTB sau Kraken:",
-        type=["zip", "xlsx", "xls", "csv", "xml"],
-        accept_multiple_files=True,
-    )
-    if fisiere:
-        if st.button(f"🚀 Salvează pe GitHub ({len(fisiere)} fișiere)"):
-            with st.spinner("Procesez fișierele, elimin duplicatele și salvez pe GitHub..."):
-                succes, mesaje = proceseaza_fisiere(fisiere)
-                st.session_state.mesaje_import = mesaje
-                if succes:
-                    st.session_state.eroare_import = False
-                    st.session_state.arata_import = False
+            if adaugate > 0:
+                ok, err_msg = github_save_csv(fisier_tinta, df_final, sha, f"Import {platforma}: +{adaugate} randuri")
+                if ok:
+                    mesaje.append(f"✅ **{platforma}** (`{nume}`): +{adaugate} înregistrări noi în `{fisier_tinta}` (Total: {len(df_final)}).")
                 else:
-                    st.session_state.eroare_import = True
-                    st.session_state.arata_import = True
-                st.rerun()
+                    are_eroare = True
+                    mesaje.append(f"❌ **{platforma}** (`{nume}`): {err_msg}")
+            else:
+                mesaje.append(f"ℹ️ **{platforma}** (`{nume}`): Datele există deja în `{fisier_tinta}` (0 duplicate).")
