@@ -19,16 +19,10 @@ def gh_save(f, df, sha=None):
 def num(s): return pd.to_numeric(s.astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
 
 def curata_xtb_unic(df):
-    if df.empty or "_tip_raport" not in df.columns: return df
-    parts = []
-    for tip, g in df.groupby("_tip_raport", sort=False):
-        g = g.copy()
-        id_col = next((c for c in g.columns if str(c).strip().lower() in ("position", "id")), None)
-        if id_col:
-            g["_id_clean"] = g[id_col].astype(str).str.replace(r"\.0$", "", regex=True).str.strip()
-            g = g[g["_id_clean"].ne("") & g["_id_clean"].ne("nan")].drop_duplicates(subset=["_id_clean"], keep="last").drop(columns=["_id_clean"])
-        parts.append(g)
-    return pd.concat(parts, ignore_index=True) if parts else df
+    if df.empty or "_tip_raport" not in df.columns:
+        return df
+    cols_check = [c for c in df.columns if c not in ("_hash_unic", "_cont")]
+    return df.drop_duplicates(subset=cols_check, keep="last").reset_index(drop=True)
 
 @st.cache_data(ttl=300)
 def curs_live():
