@@ -1,10 +1,17 @@
+import base64
 from datetime import datetime
+import hashlib
+import io
 from zoneinfo import ZoneInfo
+import zipfile
+import pandas as pd
+import requests
 import streamlit as st
 import yfinance as yf
 
-st.set_page_config(page_title="Status Burse Live", page_icon="🏦", layout="wide")
+st.set_page_config(page_title="XTB & Kraken Live", page_icon="🏦", layout="wide")
 
+# --- 1. BANDA STATUS BURSE (MODEL 5 COMPACT) ---
 @st.cache_data(ttl=60)
 def get_indice(ticker, nume):
     try:
@@ -30,7 +37,6 @@ def get_status(acum_es, start_m, end_m):
 def casuta_status_burse():
     es = datetime.now(ZoneInfo("Europe/Madrid"))
     us = datetime.now(ZoneInfo("America/New_York"))
-
     ws_html = get_status(es, 15 * 60 + 30, 22 * 60)
     eu_html = get_status(es, 9 * 60, 17 * 60 + 30)
     indici = (
@@ -40,10 +46,10 @@ def casuta_status_burse():
     )
 
     st.markdown(f"""<style>
-.stApp {{ background:#0b111e; }}
+.stApp {{ background:#0b111e; color:#f1f5f9; }}
 .block-container {{ padding:0.6rem 1rem !important; max-width:100% !important; }}
 header[data-testid="stHeader"] {{ background:transparent; }}
-.wrap {{ display:flex; align-items:stretch; gap:3px; width:fit-content; font-family:"Segoe UI", sans-serif; color:#f1f5f9; }}
+.wrap {{ display:flex; align-items:stretch; gap:3px; width:fit-content; font-family:"Segoe UI", sans-serif; color:#f1f5f9; margin-bottom:12px; }}
 .idx {{ background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
 .lbl {{ font-size:4.25px; font-weight:600; color:#93c5fd; line-height:1.1; }}
 .val {{ font-size:5.5px; font-weight:700; margin:1px 0; line-height:1.1; }}
@@ -65,4 +71,129 @@ header[data-testid="stHeader"] {{ background:transparent; }}
 </div>
 </div>""", unsafe_allow_html=True)
 
+# --- 2. SINCRONIZARE GITHUB (CITIRE & SALVARE CSV FĂRĂ DUPLICATE) ---
+def github_get_csv(filepath):
+    token = st.secrets.get("GITHUB_TOKEN", "")
+    repo = st.secrets.get("GITHUB_REPO", "xlife20/XTB-Kraken")
+    if not token:
+        return pd.DataFrame(), None
+    url = f"https://github.com{repo}/contents/{filepath}"
+    headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+    r = requests.get(url, headers=headers)
+    if r.status_code == 200:
+        data = r.json()
+        content = base64.b64decode(data["content"]).decode("utf-8")
+        return pd.read_csv(io.StringIO(content)), data["sha"]
+    return pd.DataFrame(), None
+
+def github_save_csv(filepath, df, sha=None, msg="Actualizare automata CSV"):
+    token = st.secrets.get("GITHUB_TOKEN", "")
+    repo = st.secrets.get("GITHUB_REPO", "xlife20/XTB-Kraken")
+    if not token:
+        st.error("⚠️ Lipsește GITHUB_TOKEN în Streamlit Secrets!")
+        return False
+    url = f"https://github.com{repo}/contents/{filepath}"
+    headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+    csv_bytes = df.to_csv(index=False).encode("utf-8")
+    payload = {
+        "message": msg,
+        "content": base64.b64encode(csv_bytes).decode("utf-8"),
+    }
+    if sha:
+        payload["sha"] = sha
+    r = requests.put(url, json=payload, headers=headers)
+    return r.status_code in (200, 201)
+
+# --- 3. DETECȚIE PLATFORMĂ, PARSARE ȘI DEDUPLICARE ---
+def citeste_tabel(nume_fisier, continut_bytes):
+    ext = nume_fisier.lower().split(".")[-1]
+    if ext == "csv":
+        for sep in [",", ";", "\t"]:
+            try:
+                df = pd.read_csv(io.BytesIO(continut_bytes), sep=sep)
+                if len(df.columns) > 1:
+                    return df
+            except Exception:
+                pass
+    elif ext in ["xlsx", "xls"]:
+        excel = pd.ExcelFile(io.BytesIO(continut_bytes))
+        for sheet in excel.sheet_names:
+            df = excel.parse(sheet)
+            for i in range(min(15, len(df))):
+                row_vals = [str(x).lower() for x in df.iloc[i].values]
+                if any(k in row_vals for k in ["position", "symbol", "txid", "asset", "id"]):
+                    df.columns = df.iloc[i]
+                    df = df.iloc[i + 1:].reset_index(drop=True)
+                    return df
+        return excel.parse(excel.sheet_names[0])
+    elif ext == "xml":
+        return pd.read_xml(io.BytesIO(continut_bytes))
+    return pd.DataFrame()
+
+def detecteaza_platforma(df):
+    cols = [str(c).lower().strip() for c in df.columns]
+    if any(k in cols for k in ["position", "open price", "close price", "profit", "symbol"]):
+        return "XTB"
+    if any(k in cols for k in ["txid", "refid", "aclass", "asset", "wallet", "fee"]):
+        return "KRAKEN"
+    return "NECUNOSCUT"
+
+def genereaza_amprenta(df):
+    return df.astype(str).agg("|".join, axis=1).apply(lambda x: hashlib.md5(x.encode()).hexdigest())
+
+def proceseaza_fisiere(fisiere_incarcate):
+    extrase = []
+    for f in fisiere_incarcate:
+        raw = f.read()
+        if f.name.lower().endswith(".zip"):
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                for sub in z.namelist():
+                    if not sub.endswith("/") and sub.lower().split(".")[-1] in ["csv", "xlsx", "xls", "xml"]:
+                        extrase.append((sub, z.read(sub)))
+        else:
+            extrase.append((f.name, raw))
+
+    for nume, b_data in extrase:
+        df_nou = citeste_tabel(nume, b_data)
+        if df_nou.empty:
+            st.warning(f"⚠️ Nu am putut citi date din `{nume}`.")
+            continue
+
+        df_nou = df_nou.dropna(how="all").reset_index(drop=True)
+        platforma = detecteaza_platforma(df_nou)
+
+        if platforma == "NECUNOSCUT":
+            st.warning(f"❓ Nu am recunoscut formatul XTB sau Kraken pentru `{nume}`.")
+            continue
+
+        fisier_tinta = "date_xtb.csv" if platforma == "XTB" else "date_kraken.csv"
+        df_nou["_hash_unic"] = genereaza_amprenta(df_nou)
+
+        df_vechi, sha = github_get_csv(fisier_tinta)
+        if not df_vechi.empty and "_hash_unic" in df_vechi.columns:
+            deja_existente = set(df_vechi["_hash_unic"])
+            randuri_noi = df_nou[~df_nou["_hash_unic"].isin(deja_existente)]
+            df_final = pd.concat([df_vechi, randuri_noi], ignore_index=True)
+            adaugate = len(randuri_noi)
+        else:
+            df_final = df_nou
+            adaugate = len(df_nou)
+
+        if adaugate > 0:
+            if github_save_csv(fisier_tinta, df_final, sha, f"Import {platforma}: +{adaugate} randuri"):
+                st.success(f"✅ **{platforma}** (`{nume}`): Am adăugat **{adaugate}** înregistrări noi în `{fisier_tinta}` (Total: {len(df_final)}).")
+        else:
+            st.info(f"ℹ️ **{platforma}** (`{nume}`): Toate datele există deja în `{fisier_tinta}` (0 duplicate adăugate).")
+
+# --- AFIȘARE INTERFAȚĂ ---
 casuta_status_burse()
+
+with st.expander("📥 IMPORT DATE XTB / KRAKEN (ZIP, XLSX, XLS, CSV, XML)", expanded=False):
+    fisiere = st.file_uploader(
+        "Trage aici rapoartele descărcate din xStation 5 sau Kraken Pro:",
+        type=["zip", "xlsx", "xls", "csv", "xml"],
+        accept_multiple_files=True
+    )
+    if fisiere and st.button("🚀 Procesează și Salvează pe GitHub"):
+        with st.spinner("Analizez fișierele, elimin duplicatele și salvez pe GitHub..."):
+            proceseaza_fisiere(fisiere)
