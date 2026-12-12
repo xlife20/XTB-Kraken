@@ -49,7 +49,7 @@ def casuta_status_burse():
 .stApp {{ background:#0b111e; color:#f1f5f9; }}
 .block-container {{ padding:0.6rem 1rem !important; max-width:100% !important; }}
 header[data-testid="stHeader"] {{ background:transparent; }}
-.wrap {{ display:flex; align-items:stretch; gap:3px; width:fit-content; font-family:"Segoe UI", sans-serif; color:#f1f5f9; margin-bottom:12px; }}
+.wrap {{ display:flex; align-items:stretch; gap:3px; width:fit-content; font-family:"Segoe UI", sans-serif; color:#f1f5f9; margin-bottom:10px; }}
 .idx {{ background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
 .lbl {{ font-size:4.25px; font-weight:600; color:#93c5fd; line-height:1.1; }}
 .val {{ font-size:5.5px; font-weight:700; margin:1px 0; line-height:1.1; }}
@@ -60,6 +60,19 @@ header[data-testid="stHeader"] {{ background:transparent; }}
 .st-grn {{ color:#34d399; font-weight:600; }}
 .st-red {{ color:#f87171; font-weight:600; }}
 .st-yel {{ color:#fbbf24; font-weight:600; }}
+/* Stilizare discretă pentru butonul de import */
+div.stButton > button {{
+    background-color: #132238;
+    color: #93c5fd;
+    border: 1px solid #26436c;
+    border-radius: 6px;
+    font-size: 12px;
+    padding: 4px 12px;
+}}
+div.stButton > button:hover {{
+    border-color: #3b82f6;
+    color: #ffffff;
+}}
 </style>
 <div class="wrap">
 {indici}
@@ -181,19 +194,27 @@ def proceseaza_fisiere(fisiere_incarcate):
 
         if adaugate > 0:
             if github_save_csv(fisier_tinta, df_final, sha, f"Import {platforma}: +{adaugate} randuri"):
-                st.success(f"✅ **{platforma}** (`{nume}`): Am adăugat **{adaugate}** înregistrări noi în `{fisier_tinta}` (Total: {len(df_final)}).")
+                st.success(f"✅ **{platforma}** (`{nume}`): +{adaugate} înregistrări noi în `{fisier_tinta}` (Total: {len(df_final)}).")
         else:
-            st.info(f"ℹ️ **{platforma}** (`{nume}`): Toate datele există deja în `{fisier_tinta}` (0 duplicate adăugate).")
+            st.info(f"ℹ️ **{platforma}** (`{nume}`): Toate datele există deja în `{fisier_tinta}` (0 duplicate).")
 
-# --- AFIȘARE INTERFAȚĂ ---
+# --- 4. AFIȘARE INTERFAȚĂ & BUTON IMPORT ---
 casuta_status_burse()
 
-with st.expander("📥 IMPORT DATE XTB / KRAKEN (ZIP, XLSX, XLS, CSV, XML)", expanded=False):
+if "arata_import" not in st.session_state:
+    st.session_state.arata_import = False
+
+if st.button("📥 Importă Fișiere" if not st.session_state.arata_import else "✖ Închide Import"):
+    st.session_state.arata_import = not st.session_state.arata_import
+    st.rerun()
+
+if st.session_state.arata_import:
     fisiere = st.file_uploader(
-        "Trage aici rapoartele descărcate din xStation 5 sau Kraken Pro:",
+        "Selectează unul sau mai multe fișiere (ZIP, XLSX, XLS, CSV, XML) din XTB sau Kraken:",
         type=["zip", "xlsx", "xls", "csv", "xml"],
         accept_multiple_files=True
     )
-    if fisiere and st.button("🚀 Procesează și Salvează pe GitHub"):
-        with st.spinner("Analizez fișierele, elimin duplicatele și salvez pe GitHub..."):
-            proceseaza_fisiere(fisiere)
+    if fisiere:
+        if st.button(f"🚀 Salvează pe GitHub ({len(fisiere)} fișiere)"):
+            with st.spinner("Procesez fișierele, elimin duplicatele și salvez pe GitHub..."):
+                proceseaza_fisiere(fisiere)
