@@ -219,9 +219,9 @@ def proceseaza_fisiere(fisiere_incarcate):
         return False, ["❌ Nu s-au găsit fișiere valide (CSV, XLSX, XLS, XML) în selecție."]
 
         for nume_brut, b_data in extrase:
-        try:
+            try:
             tabele = citeste_tabel(nume_brut, b_data)
-        except Exception as e:
+            except Exception as e:
             are_eroare = True
             mesaje.append(f"❌ Eroare la parsarea `{nume_brut}`: {e}")
             continue
