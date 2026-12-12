@@ -118,29 +118,70 @@ def citeste_tabel(nume_fisier, continut_bytes):
             try:
                 df = pd.read_csv(io.BytesIO(continut_bytes), sep=sep)
                 if len(df.columns) > 1:
-                    return df
+                    return [(nume_fisier, df)]
             except Exception:
                 pass
     elif ext in ["xlsx", "xls"]:
         excel = pd.ExcelFile(io.BytesIO(continut_bytes))
+        rezultate = list()
+        cuvinte_cheie = [
+            "position",
+            "symbol",
+            "open price",
+            "close price",
+            "profit",
+            "volume",
+            "type",
+            "time",
+            "posición",
+            "símbolo",
+            "precio",
+            "beneficio",
+            "volumen",
+            "tipo",
+            "fecha",
+            "importe",
+            "txid",
+            "refid",
+            "aclass",
+            "asset",
+            "wallet",
+            "fee",
+        ]
         for sheet in excel.sheet_names:
             df = excel.parse(sheet)
-            for i in range(min(15, len(df))):
-                row_vals = [str(x).lower() for x in df.iloc[i].values]
-                if any(k in row_vals for k in ["position", "symbol", "txid", "asset", "id"]):
+            for i in range(min(25, len(df))):
+                row_vals = [str(x).lower().strip() for x in df.iloc[i].values]
+                if sum(1 for k in cuvinte_cheie if k in row_vals) >= 2:
                     df.columns = df.iloc[i]
-                    df = df.iloc[i + 1:].reset_index(drop=True)
-                    return df
-        return excel.parse(excel.sheet_names[0])
+                    df = df.iloc[i + 1 :].reset_index(drop=True)
+                    rezultate.append((f"{nume_fisier} [{sheet}]", df))
+                    break
+        return rezultate
     elif ext == "xml":
-        return pd.read_xml(io.BytesIO(continut_bytes))
-    return pd.DataFrame()
+        return [(nume_fisier, pd.read_xml(io.BytesIO(continut_bytes)))]
+    return list()
 
 def detecteaza_platforma(df):
     cols = [str(c).lower().strip() for c in df.columns]
-    if any(k in cols for k in ["position", "open price", "close price", "profit", "symbol"]):
+    xtb_keys = [
+        "position",
+        "open price",
+        "close price",
+        "profit",
+        "symbol",
+        "posición",
+        "símbolo",
+        "beneficio",
+        "volumen",
+        "importe",
+        "open time",
+        "close time",
+    ]
+    kraken_keys = ["txid", "refid", "aclass", "asset", "wallet", "fee"]
+    if any(k in cols for k in xtb_keys):
         return "XTB"
-    if any(k in cols for k in ["txid", "refid", "aclass", "asset", "wallet", "fee"]):
+    if any(k in cols for k in kraken_keys):
         return "KRAKEN"
     return "NECUNOSCUT"
 
