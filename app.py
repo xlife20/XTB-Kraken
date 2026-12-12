@@ -18,11 +18,25 @@ def gh_save(f, df, sha=None):
 
 def num(s): return pd.to_numeric(s.astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
 
+def amprenta_rand(df, tip):
+    chei_fixe = ["Position", "ID", "Ticker", "Symbol", "Type", "Volume", "Open Price", "Open price", "Open Time (UTC)", "Time", "Amount", "Comment", "txid"]
+    cols = [c for c in chei_fixe if c in df.columns]
+    if not cols: cols = [c for c in df.columns if not str(c).startswith("_")]
+    return df[cols].fillna("").astype(str).apply(lambda r: hashlib.md5(f"{tip}|{'|'.join(x.strip() for x in r.values)}".encode("utf-8")).hexdigest(), axis=1)
+
 def curata_xtb_unic(df):
-    if df.empty or "_tip_raport" not in df.columns:
-        return df
-    cols_check = [c for c in df.columns if c not in ("_hash_unic", "_cont")]
-    return df.drop_duplicates(subset=cols_check, keep="last").reset_index(drop=True)
+    if df.empty or "_tip_raport" not in df.columns: return df
+    parts = []
+    for tip, g in df.groupby("_tip_raport", sort=False):
+        g = g.copy()
+        if tip == "XTB Open":
+            c_dt = next((c for c in g.columns if "open time" in str(c).lower()), None)
+            if c_dt:
+                g = g[g[c_dt].notna() & g[c_dt].astype(str).str.strip().ne("") & g[c_dt].astype(str).str.lower().ne("nan")]
+        g["_cheie_tranz"] = amprenta_rand(g, tip)
+        g = g.drop_duplicates(subset=["_cheie_tranz"], keep="last").drop(columns=["_cheie_tranz"])
+        parts.append(g)
+    return pd.concat(parts, ignore_index=True) if parts else df
 
 @st.cache_data(ttl=300)
 def curs_live():
@@ -98,11 +112,9 @@ def tabel_xtb(df):
         dl = info_live(yfs) or {"nume": yfs, "sec": "Acțiuni", "mon": "USD" if s_str.upper().endswith(".US") else "EUR", "p": pm, "rsi": None, "sma": "", "div": 0.0}
         if s_str.upper().endswith(".UK") and dl["mon"] == "GBP" and pm > dl["p"] * 20: pm /= 100.0
 
-        # Numele companiei: din CSV dacă e valid, altfel din Yahoo Finance
         raw_inst = str(g[c_in].dropna().iloc[0]).strip() if (c_in and not g[c_in].dropna().empty) else ""
         comp = raw_inst if (raw_inst and raw_inst.lower() != "nan") else dl["nume"]
 
-        # Valoare investită în EUR
         if g["pu"].sum() > 0:
             inv = float(g["pu"].sum())
         else:
@@ -195,23 +207,28 @@ def importa(fisiere):
         for sh, dfn in tbls:
             cs = [str(c).lower().strip() for c in dfn.columns]
             sl = str(sh).lower()
-            et, fis = ("KRAKEN", "date_kraken.csv") if "txid" in cs else (("XTB Cash", "date_xtb.csv") if "cash" in sl or "comment" in cs else (("XTB Open", "date_xtb.csv") if "open" in sl or "close price" not in cs else ("XTB Closed", "date_xtb.csv")))
+            et, fis = ("KRAKEN", "date_kraken.csv") if "txid" in cs else (("XTB Cash", "date_xtb.csv") if "cash" in sl or "comment" in cs else (("XTB Open", "date_xtb.csv") if "open" in sl else (("XTB Closed", "date_xtb.csv") if "closed" in sl or "close price" in cs else ("NECUNOSCUT", ""))))
+            if et == "NECUNOSCUT":
+                continue
             dfn["_cont"], dfn["_tip_raport"] = cnt, et
-            dfv, sha = gh_get(fis)
-            comb = pd.concat([dfv, dfn], ignore_index=True) if not dfv.empty else dfn
             if fis == "date_xtb.csv":
-                comb = curata_xtb_unic(comb)
-            elif "txid" in comb.columns:
-                comb = comb.drop_duplicates(subset=["txid"], keep="last")
-            ad = len(comb) - len(dfv)
+                dfn = curata_xtb_unic(dfn)
+            dfv, sha = gh_get(fis)
+            if not dfv.empty:
+                dfv_c = curata_xtb_unic(dfv) if fis == "date_xtb.csv" else dfv
+                noi = dfn[~amprenta_rand(dfn, et).isin(set(amprenta_rand(dfv_c, et)))]
+                comb = curata_xtb_unic(pd.concat([dfv_c, noi], ignore_index=True)) if fis == "date_xtb.csv" else pd.concat([dfv_c, noi], ignore_index=True)
+                ad = len(comb) - len(dfv_c)
+            else:
+                comb, ad = dfn, len(dfn)
             if ad > 0:
                 if gh_save(fis, comb, sha):
-                    msgs.append(f"✅ **{et}**: +{ad} rânduri noi")
+                    msgs.append(f"✅ **{et}**: +{ad} achiziții noi salvate")
                 else:
                     ok_all = False
                     msgs.append(f"❌ Eroare salvare {fis}")
             else:
-                msgs.append(f"ℹ️ **{et}**: 0 duplicate")
+                msgs.append(f"ℹ️ **{et}**: Toate achizițiile există deja în listă (0 adăugate)")
     return ok_all, msgs
 
 header_live()
