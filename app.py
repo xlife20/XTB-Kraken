@@ -6,283 +6,74 @@ import yfinance as yf
 st.set_page_config(page_title="Status Burse Live", page_icon="🏦", layout="wide")
 
 @st.cache_data(ttl=60)
-def get_date_indice(ticker):
+def get_indice(ticker, nume):
     try:
-        data = yf.Ticker(ticker).history(period="5d")
-        if len(data) >= 2:
-            inchidere_ieri = data["Close"].iloc[-2]
-            pret_curent = data["Close"].iloc[-1]
-            pct = ((pret_curent - inchidere_ieri) / inchidere_ieri) * 100
-            culoare = "#10b981" if pct >= 0 else "#ef4444"
-            icon = "▲" if pct >= 0 else "▼"
-            pret_fmt = f"{pret_curent:,.2f}"
-            return (
-                f"<div class='idx-price'>{pret_fmt}</div>"
-                f"<div class='idx-pct' style='color:{culoare};'>{icon}{pct:+.2f}%</div>"
-            )
+        df = yf.Ticker(ticker).history(period="5d")
+        pret, ieri = df["Close"].iloc[-1], df["Close"].iloc[-2]
+        pct = (pret - ieri) / ieri * 100
+        col, ic = ("#10b981", "▲") if pct >= 0 else ("#ef4444", "▼")
+        return f"<div class='idx'><div class='lbl'>{nume}</div><div class='val'>{pret:,.2f}</div><div class='pct' style='color:{col}'>{ic}{pct:+.2f}%</div></div>"
     except Exception:
-        pass
-    return "<div class='idx-price'>—</div><div class='idx-pct' style='color:#64748b;'>N/A</div>"
+        return f"<div class='idx'><div class='lbl'>{nume}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
-def get_status_europa(acum_es):
+def get_status(acum_es, start_m, end_m, nume_live="DESCHISĂ"):
     if acum_es.weekday() >= 5:
-        return "<span class='pill pill-red'><span class='dot dot-red'></span>ÎNCHISĂ</span><span class='time-left'>Wkd</span>"
-    minute_zi = acum_es.hour * 60 + acum_es.minute
-    deschidere = 9 * 60
-    inchidere = 17 * 60 + 30
-
-    if minute_zi < deschidere:
-        ramase = deschidere - minute_zi
-        return f"<span class='pill pill-yellow'><span class='dot dot-yellow'></span>AȘTEPT</span><span class='time-left'>-{ramase // 60}h{ramase % 60:02d}m</span>"
-    elif minute_zi <= inchidere:
-        ramase = inchidere - minute_zi
-        return f"<span class='pill pill-green'><span class='dot dot-green'></span>DESCHISĂ</span><span class='time-left'>-{ramase // 60}h{ramase % 60:02d}m</span>"
-    else:
-        return "<span class='pill pill-red'><span class='dot dot-red'></span>ÎNCHISĂ</span>"
-
-def get_status_us(acum_es):
-    minute_es = acum_es.hour * 60 + acum_es.minute
-    deschidere_ws = 15 * 60 + 30
-    inchidere_ws = 22 * 60
-
-    if acum_es.weekday() >= 5:
-        return "<span class='pill pill-red'><span class='dot dot-red'></span>ÎNCHIS</span><span class='time-left'>Wkd</span>", 0
-    elif minute_es < deschidere_ws:
-        ramase = deschidere_ws - minute_es
-        return f"<span class='pill pill-yellow'><span class='dot dot-yellow'></span>15:30</span><span class='time-left'>-{ramase // 60}h{ramase % 60:02d}m</span>", 0
-    elif minute_es <= inchidere_ws:
-        ramase = inchidere_ws - minute_es
-        procent = int(((minute_es - deschidere_ws) / (inchidere_ws - deschidere_ws)) * 100)
-        return f"<span class='pill pill-green'><span class='dot dot-green'></span>LIVE</span><span class='time-left'>-{ramase // 60}h{ramase % 60:02d}m</span>", procent
-    else:
-        return "<span class='pill pill-red'><span class='dot dot-red'></span>ÎNCHIS</span>", 0
+        return "<span class='pill red'>● ÎNCHIS</span> <span class='sub'>Wkd</span>", 0
+    m = acum_es.hour * 60 + acum_es.minute
+    if m < start_m:
+        r = start_m - m
+        return f"<span class='pill yel'>● AȘTEPT</span> <span class='sub'>-{r//60}h{r%60:02d}m</span>", 0
+    if m <= end_m:
+        r = end_m - m
+        pct = int((m - start_m) / (end_m - start_m) * 100)
+        return f"<span class='pill grn'>● {nume_live}</span> <span class='sub'>-{r//60}h{r%60:02d}m</span>", pct
+    return "<span class='pill red'>● ÎNCHIS</span>", 0
 
 @st.fragment(run_every=60)
 def casuta_status_burse():
-    acum_es = datetime.now(ZoneInfo("Europe/Madrid"))
-    acum_us = datetime.now(ZoneInfo("America/New_York"))
+    es = datetime.now(ZoneInfo("Europe/Madrid"))
+    us = datetime.now(ZoneInfo("America/New_York"))
 
-    ws_status, procent_ws = get_status_us(acum_es)
-    eu_status = get_status_europa(acum_es)
+    ws_html, ws_pct = get_status(es, 15 * 60 + 30, 22 * 60, "LIVE")
+    eu_html, _ = get_status(es, 9 * 60, 17 * 60 + 30, "DESCHISĂ")
+    bara = f"<div class='bar'><div style='width:{ws_pct}%'></div></div>" if ws_pct else ""
 
-    sp = get_date_indice("^GSPC")
-    nas = get_date_indice("^IXIC")
-    vix = get_date_indice("^VIX")
+    indici = (
+        get_indice("^GSPC", "S&P 500") +
+        get_indice("^IXIC", "NASDAQ") +
+        get_indice("^VIX", "VIX")
+    )
 
-    bara_ws = ""
-    if procent_ws > 0:
-        bara_ws = f"<div class='progress-track'><div class='progress-fill' style='width:{procent_ws}%;'></div></div>"
-
-    html_card = f"""<style>
-.stApp {{
-    background-color: #0b111e;
-}}
-.block-container {{
-    padding-top: 1rem !important;
-    padding-left: 1rem !important;
-    padding-right: 1rem !important;
-    max-width: 100% !important;
-}}
-header[data-testid="stHeader"] {{
-    background: transparent;
-}}
-.top-row-container {{
-    display: flex;
-    align-items: stretch;
-    gap: 6px;
-    width: fit-content;
-    margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    color: #f1f5f9;
-}}
-/* Cele 3 căsuțe înguste din stânga sus */
-.indices-group {{
-    display: flex;
-    gap: 5px;
-}}
-.idx-card {{
-    background: #132238;
-    border: 1px solid #26436c;
-    border-radius: 8px;
-    padding: 5px 7px;
-    min-width: 66px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    text-align: center;
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
-    box-sizing: border-box;
-}}
-.idx-name {{
-    font-size: 8.5px;
-    font-weight: 700;
-    color: #93c5fd;
-    letter-spacing: 0.3px;
-    margin-bottom: 2px;
-    white-space: nowrap;
-}}
-.idx-price {{
-    font-size: 12px;
-    font-weight: 800;
-    color: #f8fafc;
-    line-height: 1.15;
-    white-space: nowrap;
-}}
-.idx-pct {{
-    font-size: 9px;
-    font-weight: 700;
-    line-height: 1.1;
-    margin-top: 2px;
-    white-space: nowrap;
-}}
-/* Căsuța de status în dreapta lor, cu margini interioare sigure */
-.status-box {{
-    background: #132238;
-    border: 1px solid #26436c;
-    border-radius: 8px;
-    padding: 5px 10px;
-    min-width: 245px;
-    width: auto;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
-    box-sizing: border-box;
-    overflow: hidden;
-}}
-.status-header {{
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    border-bottom: 1px solid rgba(30, 58, 95, 0.7);
-    padding-bottom: 3px;
-    margin-bottom: 2px;
-}}
-.status-title {{
-    font-size: 8.5px;
-    font-weight: 800;
-    color: #93c5fd;
-    letter-spacing: 0.3px;
-    white-space: nowrap;
-}}
-.clock-mini {{
-    font-size: 8.5px;
-    font-weight: 600;
-    color: #cbd5e1;
-    white-space: nowrap;
-}}
-.s-row {{
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    line-height: 1.15;
-    padding: 1.5px 0;
-}}
-.s-label {{
-    font-size: 9.5px;
-    font-weight: 600;
-    color: #f8fafc;
-    white-space: nowrap;
-}}
-.s-right {{
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-}}
-.pill {{
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 1px 5px;
-    border-radius: 999px;
-    font-size: 7.5px;
-    font-weight: 700;
-    line-height: 1.25;
-}}
-.pill-green {{
-    background: rgba(16, 185, 129, 0.16);
-    color: #34d399;
-    border: 1px solid rgba(52, 211, 153, 0.35);
-}}
-.pill-red {{
-    background: rgba(239, 68, 68, 0.16);
-    color: #f87171;
-    border: 1px solid rgba(248, 113, 113, 0.35);
-}}
-.pill-yellow {{
-    background: rgba(245, 158, 11, 0.16);
-    color: #fbbf24;
-    border: 1px solid rgba(251, 191, 36, 0.35);
-}}
-.dot {{
-    width: 3.5px;
-    height: 3.5px;
-    border-radius: 50%;
-    display: inline-block;
-}}
-.dot-green {{ background: #34d399; }}
-.dot-red {{ background: #f87171; }}
-.dot-yellow {{ background: #fbbf24; }}
-.time-left {{
-    font-size: 8px;
-    color: #94a3b8;
-    font-weight: 500;
-}}
-.progress-track {{
-    width: 100%;
-    height: 2px;
-    background: #1e293b;
-    border-radius: 2px;
-    margin: 1px 0;
-    overflow: hidden;
-}}
-.progress-fill {{
-    height: 100%;
-    background: linear-gradient(90deg, #10b981, #34d399);
-}}
+    st.markdown(f"""<style>
+.stApp {{ background:#0b111e; }}
+.block-container {{ padding:1rem !important; max-width:100% !important; }}
+header[data-testid="stHeader"] {{ background:transparent; }}
+.wrap {{ display:flex; align-items:stretch; gap:6px; width:fit-content; font-family:system-ui,sans-serif; color:#f1f5f9; }}
+.box {{ background:#132238; border:1px solid #26436c; border-radius:8px; padding:5px 9px; box-shadow:0 3px 10px #0005; }}
+.idx {{ background:#132238; border:1px solid #26436c; border-radius:8px; padding:5px 7px; min-width:65px; text-align:center; display:flex; flex-direction:column; justify-content:center; }}
+.lbl {{ font-size:8.5px; font-weight:700; color:#93c5fd; }}
+.val {{ font-size:12px; font-weight:800; line-height:1.15; }}
+.pct {{ font-size:9px; font-weight:700; margin-top:2px; }}
+.hdr {{ display:flex; justify-content:space-between; gap:10px; border-bottom:1px solid #1e3a5f; padding-bottom:3px; margin-bottom:3px; font-size:8.5px; font-weight:700; color:#93c5fd; }}
+.row {{ display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:9.5px; font-weight:600; padding:1.5px 0; white-space:nowrap; }}
+.pill {{ padding:1px 5px; border-radius:99px; font-size:7.5px; font-weight:700; }}
+.grn {{ background:#10b98129; color:#34d399; border:1px solid #34d39959; }}
+.red {{ background:#ef444429; color:#f87171; border:1px solid #f8717159; }}
+.yel {{ background:#f59e0b29; color:#fbbf24; border:1px solid #fbbf2459; }}
+.sub {{ font-size:8px; color:#94a3b8; font-weight:500; }}
+.bar {{ height:2px; background:#1e293b; border-radius:2px; margin:1px 0; overflow:hidden; }}
+.bar div {{ height:100%; background:#34d399; }}
 </style>
 
-<div class="top-row-container">
-<div class="indices-group">
-<div class="idx-card">
-<div class="idx-name">S&P 500</div>
-{sp}
+<div class="wrap">
+{indici}
+<div class="box" style="display:flex; flex-direction:column; justify-content:space-between;">
+<div class="hdr"><span>🏦 STATUS BURSE</span><span style="color:#cbd5e1">🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</span></div>
+<div class="row"><span>🇺🇸 Wall Street</span><span>{ws_html}</span></div>
+{bara}
+<div class="row"><span>🇪🇺 Europa / Madrid</span><span>{eu_html}</span></div>
+<div class="row"><span>₿ Crypto</span><span><span class="pill grn">● 24/7 ACTIVĂ</span></span></div>
 </div>
-<div class="idx-card">
-<div class="idx-name">NASDAQ</div>
-{nas}
-</div>
-<div class="idx-card">
-<div class="idx-name">VIX</div>
-{vix}
-</div>
-</div>
-
-<div class="status-box">
-<div class="status-header">
-<span class="status-title">🏦 STATUS BURSE</span>
-<span class="clock-mini">🕒 {acum_es.strftime('%H:%M')} 🇪🇸 | {acum_us.strftime('%H:%M')} 🇺🇸</span>
-</div>
-<div class="s-row">
-<span class="s-label">🇺🇸 Wall Street</span>
-<span class="s-right">{ws_status}</span>
-</div>
-{bara_ws}
-<div class="s-row">
-<span class="s-label">🇪🇺 Europa / Madrid</span>
-<span class="s-right">{eu_status}</span>
-</div>
-<div class="s-row">
-<span class="s-label">₿ Crypto</span>
-<span class="s-right"><span class="pill pill-green"><span class="dot dot-green"></span>24/7 ACTIVĂ</span></span>
-</div>
-</div>
-</div>"""
-
-    st.markdown(html_card, unsafe_allow_html=True)
+</div>""", unsafe_allow_html=True)
 
 casuta_status_burse()
