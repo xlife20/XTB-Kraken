@@ -6,19 +6,23 @@ import yfinance as yf
 st.set_page_config(page_title="Status Burse Live", page_icon="🏦", layout="centered")
 
 @st.cache_data(ttl=60)
-def get_variatie_indice(ticker):
+def get_date_indice(ticker):
     try:
-        data = yf.Ticker(ticker).history(period="2d")
+        data = yf.Ticker(ticker).history(period="5d")
         if len(data) >= 2:
             inchidere_ieri = data["Close"].iloc[-2]
             pret_curent = data["Close"].iloc[-1]
             pct = ((pret_curent - inchidere_ieri) / inchidere_ieri) * 100
             culoare = "#4ade80" if pct >= 0 else "#f87171"
             icon = "▲" if pct >= 0 else "▼"
-            return f"<span style='color:{culoare}; font-weight:700;'>{icon} {pct:+.2f}%</span>"
+            pret_fmt = f"{pret_curent:,.2f}"
+            return (
+                f"<div style='font-weight:700; color:#f8fafc; font-size:13.5px;'>{pret_fmt}</div>"
+                f"<div style='color:{culoare}; font-weight:700; font-size:11.5px;'>{icon} {pct:+.2f}%</div>"
+            )
     except Exception:
         pass
-    return "<span style='color:#94a3b8;'>N/A</span>"
+    return "<div style='color:#94a3b8;'>N/A</div>"
 
 def get_status_europa(acum_es):
     if acum_es.weekday() >= 5:
@@ -37,13 +41,13 @@ def get_status_europa(acum_es):
         return "<span class='badge badge-red'>🔴 ÎNCHISĂ</span> <span class='sub-txt'>(După program)</span>"
 
 def get_status_us(acum_es):
-    if acum_es.weekday() >= 5:
-        return "<span class='badge badge-red'>🔴 ÎNCHIS</span> <span class='sub-txt'>(Weekend)</span>", ""
     minute_es = acum_es.hour * 60 + acum_es.minute
     deschidere_ws = 15 * 60 + 30
     inchidere_ws = 22 * 60
 
-    if minute_es < deschidere_ws:
+    if acum_es.weekday() >= 5:
+        return "<span class='badge badge-red'>🔴 ÎNCHIS</span> <span class='sub-txt'>(Weekend)</span>", ""
+    elif minute_es < deschidere_ws:
         ramase = deschidere_ws - minute_es
         return f"<span class='badge badge-yellow'>⏳ ÎN AȘTEPTARE</span> <span class='sub-txt'>deschidere la 15:30 ({ramase // 60}h {ramase % 60:02d}m)</span>", ""
     elif minute_es <= inchidere_ws:
@@ -51,22 +55,12 @@ def get_status_us(acum_es):
         ora_zecimal = acum_es.hour + acum_es.minute / 60
         prog = min(7, max(0, round(ora_zecimal - 15.5)))
         procent = int(((minute_es - deschidere_ws) / (inchidere_ws - deschidere_ws)) * 100)
-
-        sp = get_variatie_indice("^GSPC")
-        nas = get_variatie_indice("^IXIC")
-        vix = get_variatie_indice("^VIX")
-
-        extra_live = f"""
+        bara_html = f"""
         <div class='progress-container'>
             <div class='progress-bar' style='width: {procent}%;'></div>
         </div>
-        <div class='indices-row'>
-            <span>S&P 500: {sp}</span>
-            <span>NASDAQ: {nas}</span>
-            <span>VIX: {vix}</span>
-        </div>
         """
-        return f"<span class='badge badge-green'>🟢 LIVE</span> <span class='sub-txt'>închidere în {ramase // 60}h {ramase % 60:02d}m ({prog}/7h)</span>", extra_live
+        return f"<span class='badge badge-green'>🟢 LIVE</span> <span class='sub-txt'>închidere în {ramase // 60}h {ramase % 60:02d}m ({prog}/7h)</span>", bara_html
     else:
         return "<span class='badge badge-red'>🔴 ÎNCHIS</span> <span class='sub-txt'>(Sesiune încheiată)</span>", ""
 
@@ -75,8 +69,12 @@ def casuta_status_burse():
     acum_es = datetime.now(ZoneInfo("Europe/Madrid"))
     acum_us = datetime.now(ZoneInfo("America/New_York"))
 
-    ws_badge, extra_live_html = get_status_us(acum_es)
+    ws_badge, bara_html = get_status_us(acum_es)
     eu_badge = get_status_europa(acum_es)
+
+    sp = get_date_indice("^GSPC")
+    nas = get_date_indice("^IXIC")
+    vix = get_date_indice("^VIX")
 
     html_card = f"""<style>
 .status-card {{
@@ -87,7 +85,7 @@ def casuta_status_burse():
     color: #f8fafc;
     font-family: 'Segoe UI', system-ui, sans-serif;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-    max-width: 520px;
+    max-width: 540px;
     margin: 0 auto;
 }}
 .card-top {{
@@ -148,7 +146,7 @@ def casuta_status_burse():
     height: 6px;
     background: #1e293b;
     border-radius: 4px;
-    margin: 10px 0 8px 0;
+    margin: 8px 0 4px 0;
     overflow: hidden;
 }}
 .progress-bar {{
@@ -156,15 +154,29 @@ def casuta_status_burse():
     background: linear-gradient(90deg, #22c55e, #4ade80);
     border-radius: 4px;
 }}
-.indices-row {{
-    display: flex;
-    justify-content: space-between;
-    background: rgba(15, 23, 42, 0.7);
-    padding: 8px 12px;
-    border-radius: 8px;
-    font-size: 12.5px;
-    margin-bottom: 8px;
+.indices-grid {{
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    background: rgba(11, 19, 36, 0.85);
+    padding: 10px 12px;
+    border-radius: 10px;
+    margin-top: 12px;
     border: 1px solid #1e3a5f;
+    text-align: center;
+}}
+.index-box {{
+    border-right: 1px solid #1e3a5f;
+}}
+.index-box:last-child {{
+    border-right: none;
+}}
+.index-label {{
+    font-size: 11px;
+    font-weight: 700;
+    color: #94a3b8;
+    margin-bottom: 3px;
+    letter-spacing: 0.5px;
 }}
 </style>
 
@@ -179,7 +191,7 @@ def casuta_status_burse():
 <div>{ws_badge}</div>
 </div>
 
-{extra_live_html}
+{bara_html}
 
 <div class="market-row">
 <span class="market-name">🇪🇺 Europa / Madrid</span>
@@ -189,6 +201,21 @@ def casuta_status_burse():
 <div class="market-row">
 <span class="market-name">₿ Piața Crypto</span>
 <div><span class="badge badge-green">🟢 24/7 ACTIVĂ</span></div>
+</div>
+
+<div class="indices-grid">
+<div class="index-box">
+<div class="index-label">S&P 500</div>
+{sp}
+</div>
+<div class="index-box">
+<div class="index-label">NASDAQ</div>
+{nas}
+</div>
+<div class="index-box">
+<div class="index-label">INDICE VIX</div>
+{vix}
+</div>
 </div>
 </div>"""
 
