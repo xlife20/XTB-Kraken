@@ -45,14 +45,46 @@ def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
         return True, ""
     return False, f"Eroare GitHub ({r.status_code}): {r.json().get('message', 'Necunoscută')}"
 
-# --- 2. CALCUL DEPOZIT & INVESTIT (XTB + KRAKEN) ---
-@st.cache_data(ttl=300)
-def get_curs_eurusd():
+# --- 2. CURS ISTORIC & CALCUL DEPOZIT / INVESTIT (XTB + KRAKEN) ---
+@st.cache_data(ttl=3600)
+def get_curs_istoric_eur(moneda, data_tranzactie):
+    moneda = moneda.upper().strip()
+    if moneda == "EUR":
+        return 1.0
+
+    factor = 0.01 if moneda == "GBX" else 1.0
+    cod_yf = "GBP" if moneda == "GBX" else moneda
+
     try:
-        df = yf.Ticker("EURUSD=X").history(period="2d")
-        return float(df["Close"].iloc[-1])
+        dt = pd.to_datetime(data_tranzactie)
+        start_dt = (dt - pd.Timedelta(days=4)).strftime("%Y-%m-%d")
+        end_dt = (dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d")
+        df_fx = yf.Ticker(f"EUR{cod_yf}=X").history(start=start_dt, end=end_dt)
+        if not df_fx.empty:
+            curs_eur_xxx = float(df_fx["Close"].iloc[-1])
+            if curs_eur_xxx > 0:
+                return factor / curs_eur_xxx
     except Exception:
-        return 1.08
+        pass
+
+    fallback = {"USD": 0.92, "GBP": 1.17, "GBX": 0.0117, "CHF": 1.06, "PLN": 0.23, "DKK": 0.134, "SEK": 0.088}
+    return fallback.get(moneda, 1.0)
+
+def detecteaza_moneda_simbol(simbol):
+    s = str(simbol).upper().strip()
+    if s.endswith(".US"):
+        return "USD"
+    if s.endswith(".UK"):
+        return "GBX"
+    if s.endswith(".CH"):
+        return "CHF"
+    if s.endswith(".PL"):
+        return "PLN"
+    if s.endswith(".DK"):
+        return "DKK"
+    if s.endswith(".SE"):
+        return "SEK"
+    return "EUR"
 
 @st.cache_data(ttl=120)
 def calculeaza_total_depuneri():
@@ -77,51 +109,63 @@ def calculeaza_total_depuneri():
 
     return total_xtb + total_kraken
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=300)
 def calculeaza_total_investit():
     investit_xtb = 0.0
     investit_kraken = 0.0
-    curs_usd = get_curs_eurusd()
 
-    # 1. XTB Open Positions
+    # 1. XTB: Pozițiile deținute activ (XTB Open) convertite în EUR la data cumpărării
     df_xtb, _ = github_get_csv("date_xtb.csv")
     if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
         df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"]
-        if not df_open.empty:
-            # Căutăm coloana de valoare de achiziție dacă există (ex: 'Purchase value' / 'Open value')
-            col_val = next(
-                (c for c in df_open.columns if any(k in str(c).lower() for k in ["purchase", "open value", "valor"])),
-                None,
-            )
-            if col_val:
-                sume = pd.to_numeric(df_open[col_val].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
-                investit_xtb = float(sume.sum())
-            elif "Volume" in df_open.columns and "Open price" in df_open.columns:
-                for _, row in df_open.iterrows():
-                    vol = pd.to_numeric(str(row["Volume"]).replace(",", "."), errors="coerce") or 0.0
-                    pret = pd.to_numeric(str(row["Open price"]).replace(",", "."), errors="coerce") or 0.0
-                    val = vol * pret
-                    simbol = str(row.get("Symbol", "")).upper().strip()
-                    if simbol.endswith(".US"):
-                        val = val / curs_usd
-                    elif simbol.endswith(".UK"):
-                        val = (val / 100.0) / 0.85  # GBX (pence) -> GBP -> EUR
-                    elif simbol.endswith(".CH"):
-                        val = val / 0.94  # CHF -> EUR
-                    elif simbol.endswith(".PL"):
-                        val = val / 4.30  # PLN -> EUR
-                    investit_xtb += val
+        if not df_open.empty and "Volume" in df_open.columns and "Open price" in df_open.columns:
+            for _, row in df_open.iterrows():
+                vol = pd.to_numeric(str(row["Volume"]).replace(",", "."), errors="coerce") or 0.0
+                pret = pd.to_numeric(str(row["Open price"]).replace(",", "."), errors="coerce") or 0.0
+                val_locala = vol * pret
+                moneda = detecteaza_moneda_simbol(row.get("Symbol", ""))
+                data_deschidere = row.get("Open time", datetime.now())
+                curs_la_data = get_curs_istoric_eur(moneda, data_deschidere)
+                investit_xtb += val_locala * curs_la_data
 
-    # 2. Kraken: Soldul net investit în EUR
+    # 2. KRAKEN: Cumpărări minus Vânzări convertite în EUR la data fiecărei tranzacții
     df_krk, _ = github_get_csv("date_kraken.csv")
     if not df_krk.empty and "type" in df_krk.columns and "amount" in df_krk.columns:
-        tranzactii = df_krk[df_krk["type"].astype(str).str.lower() == "trade"]
-        if "asset" in tranzactii.columns:
-            tranzactii = tranzactii[tranzactii["asset"].astype(str).str.upper().str.contains("EUR")]
-        sume = pd.to_numeric(tranzactii["amount"].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
-        investit_kraken = max(0.0, float(-sume.sum()))
+        tranzactii = df_krk[df_krk["type"].astype(str).str.lower() == "trade"].copy()
+        if not tranzactii.empty:
+            tranzactii["amount_num"] = pd.to_numeric(
+                tranzactii["amount"].astype(str).str.replace(",", "."), errors="coerce"
+            ).fillna(0.0)
+            tranzactii["asset_clean"] = tranzactii["asset"].astype(str).str.upper().str.strip()
 
-    return investit_xtb + investit_kraken
+            if "refid" in tranzactii.columns:
+                for _, grup in tranzactii.groupby("refid"):
+                    eur_rows = grup[grup["asset_clean"].isin(["ZEUR", "EUR"])]
+                    if not eur_rows.empty:
+                        investit_kraken += float(-eur_rows["amount_num"].sum())
+                    else:
+                        data_tr = grup["time"].iloc[0] if "time" in grup.columns else datetime.now()
+                        for _, r in grup.iterrows():
+                            mon = r["asset_clean"].replace(".F", "").replace(".S", "")
+                            if mon.startswith("X") and len(mon) == 4:
+                                mon = mon[1:]
+                            if mon == "XBT":
+                                mon = "BTC"
+                            try:
+                                dt = pd.to_datetime(data_tr)
+                                df_p = yf.Ticker(f"{mon}-EUR").history(
+                                    start=(dt - pd.Timedelta(days=2)).strftime("%Y-%m-%d"),
+                                    end=(dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d"),
+                                )
+                                pret_eur = float(df_p["Close"].iloc[-1]) if not df_p.empty else 0.0
+                                investit_kraken += float(r["amount_num"]) * pret_eur
+                            except Exception:
+                                pass
+            else:
+                eur_rows = tranzactii[tranzactii["asset_clean"].isin(["ZEUR", "EUR"])]
+                investit_kraken = float(-eur_rows["amount_num"].sum())
+
+    return max(0.0, investit_xtb + max(0.0, investit_kraken))
 
 # --- 3. BANDA STATUS BURSE + DEPOZIT + INVESTIT ---
 @st.cache_data(ttl=60)
@@ -398,13 +442,13 @@ if st.session_state.arata_import:
             with st.spinner("Procesez fișierele, elimin duplicatele și salvez pe GitHub..."):
                 succes, mesaje = proceseaza_fisiere(fisiere)
                 st.session_state.mesaje_import = mesaje
-                if succes:
-                    st.session_state.eroare_import = False
-                    st.session_state.arata_import = False
-                else:
-                    st.session_state.eroare_import = True
-                    st.session_state.arata_import = True
-                st.rerun()
+            if succes:
+                st.session_state.eroare_import = False
+                st.session_state.arata_import = False
+            else:
+                st.session_state.eroare_import = True
+                st.session_state.arata_import = True
+            st.rerun()
 
 # --- 6. CELE 3 BUTOANE (b1, b2, b3) CU LINII ALBE (NEATINSE) ---
 linie_alba = "<hr style='border: none; border-top: 2px solid #ffffff; margin: 12px 0;'>"
