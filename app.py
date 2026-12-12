@@ -20,12 +20,13 @@ def num(s): return pd.to_numeric(s.astype(str).str.replace(",", "."), errors="co
 
 def amprenta_rand(df, tip):
     chei_fixe = ["Position", "ID", "Ticker", "Symbol", "Type", "Volume", "Open Price", "Open price", "Open Time (UTC)", "Time", "Amount", "Comment", "txid"]
-    cols = [c for c in chei_fixe if c in df.columns]
-    if not cols: cols = [c for c in df.columns if not str(c).startswith("_")]
-    return df[cols].fillna("").astype(str).apply(lambda r: hashlib.md5(f"{tip}|{'|'.join(x.strip() for x in r.values)}".encode("utf-8")).hexdigest(), axis=1)
+    cols = [c for c in chei_fixe if c in df.columns] or [c for c in df.columns if not str(c).startswith("_")]
+    vals = df[cols].fillna("").astype(str).values.tolist()
+    return [hashlib.md5(f"{tip}|{'|'.join(x.strip() for x in row)}".encode("utf-8")).hexdigest() for row in vals]
 
 def curata_xtb_unic(df):
-    if df.empty or "_tip_raport" not in df.columns: return df
+    if df.empty or "_tip_raport" not in df.columns:
+        return df
     parts = []
     for tip, g in df.groupby("_tip_raport", sort=False):
         g = g.copy()
@@ -33,10 +34,11 @@ def curata_xtb_unic(df):
             c_dt = next((c for c in g.columns if "open time" in str(c).lower()), None)
             if c_dt:
                 g = g[g[c_dt].notna() & g[c_dt].astype(str).str.strip().ne("") & g[c_dt].astype(str).str.lower().ne("nan")]
-        g["_cheie_tranz"] = amprenta_rand(g, tip)
-        g = g.drop_duplicates(subset=["_cheie_tranz"], keep="last").drop(columns=["_cheie_tranz"])
-        parts.append(g)
-    return pd.concat(parts, ignore_index=True) if parts else df
+        if not g.empty:
+            g["_cheie_tranz"] = amprenta_rand(g, tip)
+            g = g.drop_duplicates(subset=["_cheie_tranz"], keep="last").drop(columns=["_cheie_tranz"])
+            parts.append(g)
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=df.columns)
 
 @st.cache_data(ttl=300)
 def curs_live():
@@ -216,7 +218,8 @@ def importa(fisiere):
             dfv, sha = gh_get(fis)
             if not dfv.empty:
                 dfv_c = curata_xtb_unic(dfv) if fis == "date_xtb.csv" else dfv
-                noi = dfn[~amprenta_rand(dfn, et).isin(set(amprenta_rand(dfv_c, et)))]
+                chei_v = set(amprenta_rand(dfv_c, et))
+                noi = dfn[[c not in chei_v for c in amprenta_rand(dfn, et)]]
                 comb = curata_xtb_unic(pd.concat([dfv_c, noi], ignore_index=True)) if fis == "date_xtb.csv" else pd.concat([dfv_c, noi], ignore_index=True)
                 ad = len(comb) - len(dfv_c)
             else:
