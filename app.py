@@ -40,30 +40,29 @@ def casuta_status_burse():
     )
 
     st.markdown(f"""<style>
-    .stApp {{ background:#0b111e; }}
-    .block-container {{ padding:0.6rem 1rem !important; max-width:100% !important; }}
-    header[data-testid="stHeader"] {{ background:transparent; }}
-    .wrap {{ display:flex; align-items:stretch; gap:3px; width:fit-content; font-family:"Segoe UI", sans-serif; color:#f1f5f9; }}
-    .idx {{ background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
-    .lbl {{ font-size:4.25px; font-weight:600; color:#93c5fd; line-height:1.1; }}
-    .val {{ font-size:5.5px; font-weight:700; margin:1px 0; line-height:1.1; }}
-    .pct {{ font-size:4.5px; font-weight:600; line-height:1.1; }}
-    .box {{ background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
-    .hdr {{ display:flex; justify-content:center; border-bottom:1px solid #1e3a5f; padding-bottom:1px; margin-bottom:1px; font-size:4.5px; font-weight:600; color:#cbd5e1; white-space:nowrap; line-height:1.1; }}
-    .row {{ display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:4.75px; font-weight:400; padding:0.5px 0; white-space:nowrap; line-height:1.1; }}
-    .st-grn {{ color:#34d399; font-weight:600; }}
-    .st-red {{ color:#f87171; font-weight:600; }}
-    .st-yel {{ color:#fbbf24; font-weight:600; }}
-    </style>
-
-    <div class="wrap">
-        {indici}
-        <div class="box">
-            <div class="hdr"><span>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</span></div>
-            <div class="row"><span>🇺🇸 Wall Street:</span>{ws_html}</div>
-            <div class="row"><span>🇪🇺 Europa / Madrid:</span>{eu_html}</div>
-            <div class="row"><span>₿ Piața Crypto:</span><span class="st-grn">● DESCHIS</span></div>
-        </div>
-    </div>""", unsafe_allow_html=True)
+.stApp {{ background:#0b111e; }}
+.block-container {{ padding:0.6rem 1rem !important; max-width:100% !important; }}
+header[data-testid="stHeader"] {{ background:transparent; }}
+.wrap {{ display:flex; align-items:stretch; gap:3px; width:fit-content; font-family:"Segoe UI", sans-serif; color:#f1f5f9; }}
+.idx {{ background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
+.lbl {{ font-size:4.25px; font-weight:600; color:#93c5fd; line-height:1.1; }}
+.val {{ font-size:5.5px; font-weight:700; margin:1px 0; line-height:1.1; }}
+.pct {{ font-size:4.5px; font-weight:600; line-height:1.1; }}
+.box {{ background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
+.hdr {{ display:flex; justify-content:center; border-bottom:1px solid #1e3a5f; padding-bottom:1px; margin-bottom:1px; font-size:4.5px; font-weight:600; color:#cbd5e1; white-space:nowrap; line-height:1.1; }}
+.row {{ display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:4.75px; font-weight:400; padding:0.5px 0; white-space:nowrap; line-height:1.1; }}
+.st-grn {{ color:#34d399; font-weight:600; }}
+.st-red {{ color:#f87171; font-weight:600; }}
+.st-yel {{ color:#fbbf24; font-weight:600; }}
+</style>
+<div class="wrap">
+{indici}
+<div class="box">
+<div class="hdr"><span>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</span></div>
+<div class="row"><span>🇺🇸 Wall Street:</span>{ws_html}</div>
+<div class="row"><span>🇪🇺 Europa / Madrid:</span>{eu_html}</div>
+<div class="row"><span>₿ Piața Crypto:</span><span class="st-grn">● DESCHIS</span></div>
+</div>
+</div>""", unsafe_allow_html=True)
 
 casuta_status_burse()
