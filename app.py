@@ -49,10 +49,10 @@ header[data-testid="stHeader"] {{ background:transparent; }}
 .lbl {{ font-size:7px; color:#93c5fd; line-height:1.2; }}
 .val {{ font-size:7px; line-height:1.2; margin:1px 0; }}
 .pct {{ font-size:7px; line-height:1.2; }}
-.box {{ background:#132238; border:1px solid #26436c; border-radius:6px; padding:4px 7px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
-.hdr {{ display:flex; justify-content:space-between; gap:6px; border-bottom:1px solid #1e3a5f; padding-bottom:2px; margin-bottom:2px; font-size:7px; color:#93c5fd; white-space:nowrap; }}
-.row {{ display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:7px; padding:1px 0; white-space:nowrap; }}
-.pill {{ padding:1px 1px; border-radius:99px; font-size:2px; line-height:1.1; }}
+.box {{ background:#132238; border:1px solid #26436c; border-radius:6px; padding:3px 5px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
+.hdr {{ display:flex; justify-content:space-between; gap:5px; border-bottom:1px solid #1e3a5f; padding-bottom:1.5px; margin-bottom:1.5px; font-size:3.5px; color:#93c5fd; white-space:nowrap; }}
+.row {{ display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:3.5px; padding:0.5px 0; white-space:nowrap; }}
+.pill {{ padding:0.5px 3px; border-radius:99px; font-size:2px; line-height:1; }}
 .grn {{ background:#10b98129; color:#34d399; border:1px solid #34d39959; }}
 .red {{ background:#ef444429; color:#f87171; border:1px solid #f8717159; }}
 .yel {{ background:#f59e0b29; color:#fbbf24; border:1px solid #fbbf2459; }}
