@@ -18,7 +18,7 @@ def get_date_indice(ticker):
             pret_fmt = f"{pret_curent:,.2f}"
             return (
                 f"<div class='idx-price'>{pret_fmt}</div>"
-                f"<div class='idx-pct' style='color:{culoare};'>{icon} {pct:+.2f}%</div>"
+                f"<div class='idx-pct' style='color:{culoare};'>{icon}{pct:+.2f}%</div>"
             )
     except Exception:
         pass
@@ -77,7 +77,6 @@ def casuta_status_burse():
 .stApp {{
     background-color: #0b111e;
 }}
-/* Ancorare direct în colțul din stânga sus */
 .block-container {{
     padding-top: 1rem !important;
     padding-left: 1rem !important;
@@ -87,76 +86,78 @@ def casuta_status_burse():
 header[data-testid="stHeader"] {{
     background: transparent;
 }}
-/* Rândul principal: 3 căsuțe în stânga + caseta status în dreapta */
 .top-row-container {{
     display: flex;
     align-items: stretch;
-    gap: 8px;
+    gap: 6px;
     width: fit-content;
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     color: #f1f5f9;
 }}
-/* Cele 3 căsuțe de indici (stânga sus) */
+/* Cele 3 căsuțe înguste din stânga sus */
 .indices-group {{
     display: flex;
-    gap: 6px;
+    gap: 5px;
 }}
 .idx-card {{
     background: #132238;
     border: 1px solid #26436c;
-    border-radius: 9px;
-    padding: 6px 10px;
-    min-width: 82px;
+    border-radius: 8px;
+    padding: 5px 7px;
+    min-width: 66px;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     text-align: center;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
     box-sizing: border-box;
 }}
 .idx-name {{
-    font-size: 9px;
+    font-size: 8.5px;
     font-weight: 700;
     color: #93c5fd;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.3px;
     margin-bottom: 2px;
     white-space: nowrap;
 }}
 .idx-price {{
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 800;
     color: #f8fafc;
     line-height: 1.15;
     white-space: nowrap;
 }}
 .idx-pct {{
-    font-size: 9.5px;
+    font-size: 9px;
     font-weight: 700;
     line-height: 1.1;
     margin-top: 2px;
     white-space: nowrap;
 }}
-/* Căsuța de status în dreapta lor, exact aceeași înălțime */
+/* Căsuța de status în dreapta lor, cu margini interioare sigure */
 .status-box {{
     background: #132238;
     border: 1px solid #26436c;
-    border-radius: 9px;
+    border-radius: 8px;
     padding: 5px 10px;
-    width: 295px;
+    min-width: 245px;
+    width: auto;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
     box-sizing: border-box;
+    overflow: hidden;
 }}
 .status-header {{
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
     border-bottom: 1px solid rgba(30, 58, 95, 0.7);
-    padding-bottom: 2px;
+    padding-bottom: 3px;
     margin-bottom: 2px;
 }}
 .status-title {{
@@ -176,8 +177,9 @@ header[data-testid="stHeader"] {{
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     line-height: 1.15;
-    padding: 1px 0;
+    padding: 1.5px 0;
 }}
 .s-label {{
     font-size: 9.5px;
@@ -195,11 +197,11 @@ header[data-testid="stHeader"] {{
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    padding: 0px 5px;
+    padding: 1px 5px;
     border-radius: 999px;
-    font-size: 8px;
+    font-size: 7.5px;
     font-weight: 700;
-    line-height: 1.3;
+    line-height: 1.25;
 }}
 .pill-green {{
     background: rgba(16, 185, 129, 0.16);
@@ -226,7 +228,7 @@ header[data-testid="stHeader"] {{
 .dot-red {{ background: #f87171; }}
 .dot-yellow {{ background: #fbbf24; }}
 .time-left {{
-    font-size: 8.5px;
+    font-size: 8px;
     color: #94a3b8;
     font-weight: 500;
 }}
