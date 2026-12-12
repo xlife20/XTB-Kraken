@@ -11,6 +11,7 @@ import yfinance as yf
 
 st.set_page_config(page_title="XTB & Kraken Live", page_icon="🏦", layout="wide")
 
+
 # --- 1. BANDA STATUS BURSE (MODEL 5 COMPACT) ---
 @st.cache_data(ttl=60)
 def get_indice(ticker, nume):
@@ -23,6 +24,7 @@ def get_indice(ticker, nume):
     except Exception:
         return f"<div class='idx'><div class='lbl'>{nume}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
+
 def get_status(acum_es, start_m, end_m):
     if acum_es.weekday() >= 5:
         return "<span class='st-red'>● ÎNCHIS</span>"
@@ -32,6 +34,7 @@ def get_status(acum_es, start_m, end_m):
     if m <= end_m:
         return "<span class='st-grn'>● DESCHIS</span>"
     return "<span class='st-red'>● ÎNCHIS</span>"
+
 
 @st.fragment(run_every=60)
 def casuta_status_burse():
@@ -77,6 +80,7 @@ def casuta_status_burse():
     )
     st.markdown(css + html, unsafe_allow_html=True)
 
+
 # --- 2. SINCRONIZARE GITHUB ---
 def github_get_csv(filepath):
     token = st.secrets.get("GITHUB_TOKEN", "")
@@ -92,6 +96,7 @@ def github_get_csv(filepath):
         content = base64.b64decode(data["content"]).decode("utf-8")
         return pd.read_csv(io.StringIO(content)), data["sha"]
     return pd.DataFrame(), None
+
 
 def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
     token = st.secrets.get("GITHUB_TOKEN", "")
@@ -110,6 +115,7 @@ def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
         return True, ""
     return False, f"Eroare GitHub ({r.status_code}): {r.json().get('message', 'Necunoscută')}"
 
+
 # --- 3. DETECȚIE PLATFORMĂ, PARSARE ȘI DEDUPLICARE ---
 def citeste_tabel(nume_fisier, continut_bytes):
     ext = nume_fisier.lower().split(".")[-1]
@@ -125,28 +131,9 @@ def citeste_tabel(nume_fisier, continut_bytes):
         excel = pd.ExcelFile(io.BytesIO(continut_bytes))
         rezultate = list()
         cuvinte_cheie = [
-            "position",
-            "symbol",
-            "open price",
-            "close price",
-            "profit",
-            "volume",
-            "type",
-            "time",
-            "posición",
-            "símbolo",
-            "precio",
-            "beneficio",
-            "volumen",
-            "tipo",
-            "fecha",
-            "importe",
-            "txid",
-            "refid",
-            "aclass",
-            "asset",
-            "wallet",
-            "fee",
+            "position", "symbol", "open price", "close price", "profit", "volume", "type", "time",
+            "posición", "símbolo", "precio", "beneficio", "volumen", "tipo", "fecha", "importe",
+            "txid", "refid", "aclass", "asset", "wallet", "fee"
         ]
         for sheet in excel.sheet_names:
             df = excel.parse(sheet)
@@ -154,7 +141,7 @@ def citeste_tabel(nume_fisier, continut_bytes):
                 row_vals = [str(x).lower().strip() for x in df.iloc[i].values]
                 if sum(1 for k in cuvinte_cheie if k in row_vals) >= 2:
                     df.columns = df.iloc[i]
-                    df = df.iloc[i + 1 :].reset_index(drop=True)
+                    df = df.iloc[i + 1:].reset_index(drop=True)
                     rezultate.append((f"{nume_fisier} [{sheet}]", df))
                     break
         return rezultate
@@ -162,21 +149,12 @@ def citeste_tabel(nume_fisier, continut_bytes):
         return [(nume_fisier, pd.read_xml(io.BytesIO(continut_bytes)))]
     return list()
 
+
 def detecteaza_platforma(df):
     cols = [str(c).lower().strip() for c in df.columns]
     xtb_keys = [
-        "position",
-        "open price",
-        "close price",
-        "profit",
-        "symbol",
-        "posición",
-        "símbolo",
-        "beneficio",
-        "volumen",
-        "importe",
-        "open time",
-        "close time",
+        "position", "open price", "close price", "profit", "symbol",
+        "posición", "símbolo", "beneficio", "volumen", "importe", "open time", "close time"
     ]
     kraken_keys = ["txid", "refid", "aclass", "asset", "wallet", "fee"]
     if any(k in cols for k in xtb_keys):
@@ -184,6 +162,7 @@ def detecteaza_platforma(df):
     if any(k in cols for k in kraken_keys):
         return "KRAKEN"
     return "NECUNOSCUT"
+
 
 def genereaza_amprenta(df):
     df.columns = [f"col_{i}_{str(c)}" for i, c in enumerate(df.columns)]
@@ -198,8 +177,8 @@ def genereaza_amprenta(df):
 
 
 def proceseaza_fisiere(fisiere_incarcate):
-    extrase = []
-    mesaje = []
+    extrase = list()
+    mesaje = list()
     are_eroare = False
 
     try:
@@ -218,10 +197,10 @@ def proceseaza_fisiere(fisiere_incarcate):
     if not extrase:
         return False, ["❌ Nu s-au găsit fișiere valide (CSV, XLSX, XLS, XML) în selecție."]
 
-        for nume_brut, b_data in extrase:
-            try:
+    for nume_brut, b_data in extrase:
+        try:
             tabele = citeste_tabel(nume_brut, b_data)
-            except Exception as e:
+        except Exception as e:
             are_eroare = True
             mesaje.append(f"❌ Eroare la parsarea `{nume_brut}`: {e}")
             continue
@@ -235,6 +214,7 @@ def proceseaza_fisiere(fisiere_incarcate):
             df_nou = df_nou.dropna(how="all").reset_index(drop=True)
             if df_nou.empty:
                 continue
+
             platforma = detecteaza_platforma(df_nou)
             if platforma == "NECUNOSCUT":
                 are_eroare = True
@@ -264,3 +244,57 @@ def proceseaza_fisiere(fisiere_incarcate):
                     mesaje.append(f"❌ **{platforma}** (`{nume}`): {err_msg}")
             else:
                 mesaje.append(f"ℹ️ **{platforma}** (`{nume}`): Datele există deja în `{fisier_tinta}` (0 duplicate).")
+
+    return (not are_eroare), mesaje
+
+# --- 4. AFIȘARE INTERFAȚĂ & BUTON IMPORT MANUAL ---
+casuta_status_burse()
+
+if "arata_import" not in st.session_state:
+    st.session_state.arata_import = False
+if "eroare_import" not in st.session_state:
+    st.session_state.eroare_import = False
+if "mesaje_import" not in st.session_state:
+    st.session_state.mesaje_import = list()
+
+if st.session_state.eroare_import:
+    st.markdown(
+        "<style>div.stButton > button:first-child { background-color:#7f1d1d !important; color:#fca5a5 !important; border:1px solid #ef4444 !important; }</style>",
+        unsafe_allow_html=True,
+    )
+    label_btn = "⚠️ Eroare Import (Închide)" if st.session_state.arata_import else "⚠️ Eroare Import — Reîncearcă"
+else:
+    label_btn = "✖ Închide Import" if st.session_state.arata_import else "📥 Importă Fișiere"
+
+if st.button(label_btn):
+    st.session_state.arata_import = not st.session_state.arata_import
+    if not st.session_state.arata_import:
+        st.session_state.eroare_import = False
+    st.rerun()
+
+for msg in st.session_state.mesaje_import:
+    if msg.startswith("✅"):
+        st.success(msg)
+    elif msg.startswith("ℹ️"):
+        st.info(msg)
+    else:
+        st.error(msg)
+
+if st.session_state.arata_import:
+    fisiere = st.file_uploader(
+        "Selectează unul sau mai multe fișiere (ZIP, XLSX, XLS, CSV, XML) din XTB sau Kraken:",
+        type=["zip", "xlsx", "xls", "csv", "xml"],
+        accept_multiple_files=True,
+    )
+    if fisiere:
+        if st.button(f"🚀 Salvează pe GitHub ({len(fisiere)} fișiere)"):
+            with st.spinner("Procesez fișierele, elimin duplicatele și salvez pe GitHub..."):
+                succes, mesaje = proceseaza_fisiere(fisiere)
+                st.session_state.mesaje_import = mesaje
+                if succes:
+                    st.session_state.eroare_import = False
+                    st.session_state.arata_import = False
+                else:
+                    st.session_state.eroare_import = True
+                    st.session_state.arata_import = True
+                st.rerun()
