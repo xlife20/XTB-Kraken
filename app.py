@@ -33,12 +33,12 @@ def get_status_europa(acum_es):
 
     if minute_zi < deschidere:
         ramase = deschidere - minute_zi
-        return f"<span class='pill pill-yellow'><span class='dot dot-yellow'></span> ÎN AȘTEPTARE</span><span class='time-left'>deschidere în {ramase // 60}h {ramase % 60:02d}m</span>"
+        return f"<span class='pill pill-yellow'><span class='dot dot-yellow'></span> AȘTEPTARE</span><span class='time-left'>-{ramase // 60}h{ramase % 60:02d}m</span>"
     elif minute_zi <= inchidere:
         ramase = inchidere - minute_zi
-        return f"<span class='pill pill-green'><span class='dot dot-green'></span> DESCHISĂ</span><span class='time-left'>închidere în {ramase // 60}h {ramase % 60:02d}m</span>"
+        return f"<span class='pill pill-green'><span class='dot dot-green'></span> DESCHISĂ</span><span class='time-left'>-{ramase // 60}h{ramase % 60:02d}m</span>"
     else:
-        return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHISĂ</span><span class='time-left'>După program</span>"
+        return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHISĂ</span>"
 
 def get_status_us(acum_es):
     minute_es = acum_es.hour * 60 + acum_es.minute
@@ -49,15 +49,13 @@ def get_status_us(acum_es):
         return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHIS</span><span class='time-left'>Weekend</span>", 0
     elif minute_es < deschidere_ws:
         ramase = deschidere_ws - minute_es
-        return f"<span class='pill pill-yellow'><span class='dot dot-yellow'></span> ÎN AȘTEPTARE</span><span class='time-left'>deschidere în {ramase // 60}h {ramase % 60:02d}m</span>", 0
+        return f"<span class='pill pill-yellow'><span class='dot dot-yellow'></span> AȘTEPTARE</span><span class='time-left'>-{ramase // 60}h{ramase % 60:02d}m</span>", 0
     elif minute_es <= inchidere_ws:
         ramase = inchidere_ws - minute_es
-        ora_zecimal = acum_es.hour + acum_es.minute / 60
-        prog = min(7, max(0, round(ora_zecimal - 15.5)))
         procent = int(((minute_es - deschidere_ws) / (inchidere_ws - deschidere_ws)) * 100)
-        return f"<span class='pill pill-green'><span class='dot dot-green'></span> LIVE</span><span class='time-left'>închidere în {ramase // 60}h {ramase % 60:02d}m ({prog}/7h)</span>", procent
+        return f"<span class='pill pill-green'><span class='dot dot-green'></span> LIVE</span><span class='time-left'>-{ramase // 60}h{ramase % 60:02d}m</span>", procent
     else:
-        return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHIS</span><span class='time-left'>Sesiune încheiată</span>", 0
+        return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHIS</span>", 0
 
 @st.fragment(run_every=60)
 def casuta_status_burse():
@@ -82,46 +80,47 @@ def casuta_status_burse():
 .card-box {{
     background: #121c2d;
     border: 1px solid #1f2e47;
-    border-radius: 16px;
-    padding: 24px 28px;
-    max-width: 560px;
-    margin: 10px auto;
+    border-radius: 12px;
+    padding: 12px 14px;
+    max-width: 340px;
+    margin: 4px auto;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
     color: #f1f5f9;
 }}
 .header-bar {{
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding-bottom: 16px;
+    padding-bottom: 8px;
     border-bottom: 1px solid #1e2d45;
-    margin-bottom: 16px;
+    margin-bottom: 8px;
 }}
 .header-title {{
-    font-size: 16px;
+    font-size: 12px;
     font-weight: 800;
-    letter-spacing: 0.6px;
+    letter-spacing: 0.4px;
     color: #93c5fd;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 5px;
 }}
 .clock-pill {{
     background: #0b1220;
     border: 1px solid #1e2d45;
-    border-radius: 8px;
-    padding: 5px 12px;
-    font-size: 13px;
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 11px;
     font-weight: 600;
     color: #cbd5e1;
 }}
 .row-item {{
-    padding: 12px 0;
+    padding: 6px 0;
     border-bottom: 1px solid #1a273d;
 }}
 .row-item.no-border {{
     border-bottom: none;
+    padding-bottom: 2px;
 }}
 .row-flex {{
     display: flex;
@@ -129,27 +128,27 @@ def casuta_status_burse():
     align-items: center;
 }}
 .mkt-label {{
-    font-size: 15px;
+    font-size: 12px;
     font-weight: 600;
     color: #f8fafc;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 5px;
 }}
 .status-right {{
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
 }}
 .pill {{
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 3px 10px;
+    gap: 4px;
+    padding: 2px 7px;
     border-radius: 999px;
-    font-size: 11.5px;
+    font-size: 10px;
     font-weight: 700;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.3px;
 }}
 .pill-green {{
     background: rgba(16, 185, 129, 0.14);
@@ -167,40 +166,40 @@ def casuta_status_burse():
     border: 1px solid rgba(251, 191, 36, 0.35);
 }}
 .dot {{
-    width: 7px;
-    height: 7px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
     display: inline-block;
 }}
-.dot-green {{ background: #34d399; box-shadow: 0 0 6px #34d399; }}
+.dot-green {{ background: #34d399; box-shadow: 0 0 5px #34d399; }}
 .dot-red {{ background: #f87171; }}
 .dot-yellow {{ background: #fbbf24; }}
 .time-left {{
-    font-size: 13px;
+    font-size: 10.5px;
     color: #94a3b8;
     font-weight: 500;
 }}
 .progress-track {{
     width: 100%;
-    height: 6px;
+    height: 4px;
     background: #1e293b;
-    border-radius: 4px;
-    margin-top: 12px;
+    border-radius: 3px;
+    margin-top: 6px;
     overflow: hidden;
 }}
 .progress-fill {{
     height: 100%;
     background: linear-gradient(90deg, #10b981, #34d399);
-    border-radius: 4px;
+    border-radius: 3px;
 }}
 .indices-panel {{
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     background: #0d1524;
     border: 1px solid #1e2d45;
-    border-radius: 12px;
-    padding: 14px 8px;
-    margin-top: 14px;
+    border-radius: 8px;
+    padding: 7px 4px;
+    margin-top: 8px;
     text-align: center;
 }}
 .idx-col {{
@@ -210,33 +209,33 @@ def casuta_status_burse():
     border-right: none;
 }}
 .idx-name {{
-    font-size: 11px;
+    font-size: 9.5px;
     font-weight: 700;
     color: #94a3b8;
-    letter-spacing: 0.6px;
-    margin-bottom: 4px;
-}}
-.idx-price {{
-    font-size: 16px;
-    font-weight: 800;
-    color: #f8fafc;
+    letter-spacing: 0.4px;
     margin-bottom: 2px;
 }}
+.idx-price {{
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #f8fafc;
+    margin-bottom: 1px;
+}}
 .idx-pct {{
-    font-size: 12px;
+    font-size: 10px;
     font-weight: 700;
 }}
 </style>
 
 <div class="card-box">
 <div class="header-bar">
-<div class="header-title">🏦 STATUS BURSE LIVE</div>
-<div class="clock-pill">🕒 {acum_es.strftime('%H:%M')} 🇪🇸 &nbsp;|&nbsp; {acum_us.strftime('%H:%M')} 🇺🇸</div>
+<div class="header-title">🏦 STATUS BURSE</div>
+<div class="clock-pill">🕒 {acum_es.strftime('%H:%M')} 🇪🇸 | {acum_us.strftime('%H:%M')} 🇺🇸</div>
 </div>
 
 <div class="row-item">
 <div class="row-flex">
-<div class="mkt-label">🇺🇸 Wall Street (NYSE)</div>
+<div class="mkt-label">🇺🇸 Wall Street</div>
 <div class="status-right">{ws_status}</div>
 </div>
 {bara_ws}
@@ -251,7 +250,7 @@ def casuta_status_burse():
 
 <div class="row-item no-border">
 <div class="row-flex">
-<div class="mkt-label">₿ Piața Crypto</div>
+<div class="mkt-label">₿ Crypto</div>
 <div class="status-right"><span class="pill pill-green"><span class="dot dot-green"></span> 24/7 ACTIVĂ</span></div>
 </div>
 </div>
@@ -266,7 +265,7 @@ def casuta_status_burse():
 {nas}
 </div>
 <div class="idx-col">
-<div class="idx-name">INDICE VIX</div>
+<div class="idx-name">VIX</div>
 {vix}
 </div>
 </div>
