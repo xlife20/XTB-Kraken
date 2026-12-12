@@ -6,6 +6,8 @@ import yfinance as yf
 st.set_page_config(page_title="XTB-Kraken Status", page_icon="🏦")
 
 
+# Cache 60s pentru indici ca să nu încetinim aplicația la fiecare reîmprospătare
+@st.cache_data(ttl=60)
 def get_variatie_indice(ticker):
     try:
         data = yf.Ticker(ticker).history(period="2d")
@@ -90,8 +92,10 @@ def status_piete():
         return f"🏦 Wall Street s-a închis 💤\n\n{linie_ora}"
 
 
-# Afișare într-o căsuță elegantă în Streamlit
-st.info(status_piete())
+# Se actualizează automat la fiecare 60 de secunde
+@st.fragment(run_every=60)
+def afiseaza_panou_live():
+    st.info(status_piete())
 
-if st.button("🔄 Actualizează"):
-    st.rerun()
+
+afiseaza_panou_live()
