@@ -40,51 +40,44 @@ def casuta_status_burse():
     ws_html = get_status(es, 15 * 60 + 30, 22 * 60)
     eu_html = get_status(es, 9 * 60, 17 * 60 + 30)
     indici = (
-        get_indice("^GSPC", "S&P 500") +
-        get_indice("^IXIC", "NASDAQ") +
-        get_indice("^VIX", "VIX")
+        get_indice("^GSPC", "S&P 500")
+        + get_indice("^IXIC", "NASDAQ")
+        + get_indice("^VIX", "VIX")
     )
 
-    st.markdown(f"""<style>
-.stApp {{ background:#0b111e; color:#f1f5f9; }}
-.block-container {{ padding:0.6rem 1rem !important; max-width:100% !important; }}
-header[data-testid="stHeader"] {{ background:transparent; }}
-.wrap {{ display:flex; align-items:stretch; gap:3px; width:fit-content; font-family:"Segoe UI", sans-serif; color:#f1f5f9; margin-bottom:10px; }}
-.idx {{ background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
-.lbl {{ font-size:4.25px; font-weight:600; color:#93c5fd; line-height:1.1; }}
-.val {{ font-size:5.5px; font-weight:700; margin:1px 0; line-height:1.1; }}
-.pct {{ font-size:4.5px; font-weight:600; line-height:1.1; }}
-.box {{ background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
-.hdr {{ display:flex; justify-content:center; border-bottom:1px solid #1e3a5f; padding-bottom:1px; margin-bottom:1px; font-size:4.5px; font-weight:600; color:#cbd5e1; white-space:nowrap; line-height:1.1; }}
-.row {{ display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:4.75px; font-weight:400; padding:0.5px 0; white-space:nowrap; line-height:1.1; }}
-.st-grn {{ color:#34d399; font-weight:600; }}
-.st-red {{ color:#f87171; font-weight:600; }}
-.st-yel {{ color:#fbbf24; font-weight:600; }}
-/* Stilizare discretă pentru butonul de import */
-div.stButton > button {{
-    background-color: #132238;
-    color: #93c5fd;
-    border: 1px solid #26436c;
-    border-radius: 6px;
-    font-size: 12px;
-    padding: 4px 12px;
-}}
-div.stButton > button:hover {{
-    border-color: #3b82f6;
-    color: #ffffff;
-}}
-</style>
-<div class="wrap">
-{indici}
-<div class="box">
-<div class="hdr"><span>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</span></div>
-<div class="row"><span>🇺🇸 Wall Street:</span>{ws_html}</div>
-<div class="row"><span>🇪🇺 Europa / Madrid:</span>{eu_html}</div>
-<div class="row"><span>₿ Piața Crypto:</span><span class="st-grn">● DESCHIS</span></div>
-</div>
-</div>""", unsafe_allow_html=True)
+    css = (
+        "<style>"
+        ".stApp { background:#0b111e; color:#f1f5f9; }"
+        ".block-container { padding:0.6rem 1rem !important; max-width:100% !important; }"
+        "header[data-testid='stHeader'] { background:transparent; }"
+        ".wrap { display:flex; align-items:stretch; gap:3px; width:fit-content; font-family:'Segoe UI',sans-serif; color:#f1f5f9; margin-bottom:10px; }"
+        ".idx { background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }"
+        ".lbl { font-size:4.25px; font-weight:600; color:#93c5fd; line-height:1.1; }"
+        ".val { font-size:5.5px; font-weight:700; margin:1px 0; line-height:1.1; }"
+        ".pct { font-size:4.5px; font-weight:600; line-height:1.1; }"
+        ".box { background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }"
+        ".hdr { display:flex; justify-content:center; border-bottom:1px solid #1e3a5f; padding-bottom:1px; margin-bottom:1px; font-size:4.5px; font-weight:600; color:#cbd5e1; white-space:nowrap; line-height:1.1; }"
+        ".row { display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:4.75px; font-weight:400; padding:0.5px 0; white-space:nowrap; line-height:1.1; }"
+        ".st-grn { color:#34d399; font-weight:600; }"
+        ".st-red { color:#f87171; font-weight:600; }"
+        ".st-yel { color:#fbbf24; font-weight:600; }"
+        "div.stButton > button { background-color:#132238; color:#93c5fd; border:1px solid #26436c; border-radius:6px; font-size:12px; padding:4px 12px; }"
+        "div.stButton > button:hover { border-color:#3b82f6; color:#ffffff; }"
+        "</style>"
+    )
 
-# --- 2. SINCRONIZARE GITHUB (CITIRE & SALVARE CSV FĂRĂ DUPLICATE) ---
+    html = (
+        f"<div class='wrap'>{indici}"
+        f"<div class='box'>"
+        f"<div class='hdr'><span>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</span></div>"
+        f"<div class='row'><span>🇺🇸 Wall Street:</span>{ws_html}</div>"
+        f"<div class='row'><span>🇪🇺 Europa / Madrid:</span>{eu_html}</div>"
+        f"<div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div>"
+        f"</div></div>"
+    )
+    st.markdown(css + html, unsafe_allow_html=True)
+
+# --- 2. SINCRONIZARE GITHUB ---
 def github_get_csv(filepath):
     token = st.secrets.get("GITHUB_TOKEN", "")
     repo = st.secrets.get("GITHUB_REPO", "xlife20/XTB-Kraken")
@@ -99,23 +92,21 @@ def github_get_csv(filepath):
         return pd.read_csv(io.StringIO(content)), data["sha"]
     return pd.DataFrame(), None
 
-def github_save_csv(filepath, df, sha=None, msg="Actualizare automata CSV"):
+def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
     token = st.secrets.get("GITHUB_TOKEN", "")
     repo = st.secrets.get("GITHUB_REPO", "xlife20/XTB-Kraken")
     if not token:
-        st.error("⚠️ Lipsește GITHUB_TOKEN în Streamlit Secrets!")
-        return False
+        return False, "Lipsește GITHUB_TOKEN în Streamlit Secrets!"
     url = f"https://github.com{repo}/contents/{filepath}"
     headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
     csv_bytes = df.to_csv(index=False).encode("utf-8")
-    payload = {
-        "message": msg,
-        "content": base64.b64encode(csv_bytes).decode("utf-8"),
-    }
+    payload = {"message": msg, "content": base64.b64encode(csv_bytes).decode("utf-8")}
     if sha:
         payload["sha"] = sha
     r = requests.put(url, json=payload, headers=headers)
-    return r.status_code in (200, 201)
+    if r.status_code in (200, 201):
+        return True, ""
+    return False, f"Eroare GitHub ({r.status_code}): {r.json().get('message', 'Necunoscută')}"
 
 # --- 3. DETECȚIE PLATFORMĂ, PARSARE ȘI DEDUPLICARE ---
 def citeste_tabel(nume_fisier, continut_bytes):
@@ -156,27 +147,44 @@ def genereaza_amprenta(df):
 
 def proceseaza_fisiere(fisiere_incarcate):
     extrase = []
-    for f in fisiere_incarcate:
-        raw = f.read()
-        if f.name.lower().endswith(".zip"):
-            with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                for sub in z.namelist():
-                    if not sub.endswith("/") and sub.lower().split(".")[-1] in ["csv", "xlsx", "xls", "xml"]:
-                        extrase.append((sub, z.read(sub)))
-        else:
-            extrase.append((f.name, raw))
+    mesaje = []
+    are_eroare = False
+
+    try:
+        for f in fisiere_incarcate:
+            raw = f.read()
+            if f.name.lower().endswith(".zip"):
+                with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                    for sub in z.namelist():
+                        if not sub.endswith("/") and sub.lower().split(".")[-1] in ["csv", "xlsx", "xls", "xml"]:
+                            extrase.append((sub, z.read(sub)))
+            else:
+                extrase.append((f.name, raw))
+    except Exception as e:
+        return False, [f"❌ Eroare la citirea arhivei/fișierului: {e}"]
+
+    if not extrase:
+        return False, ["❌ Nu s-au găsit fișiere valide (CSV, XLSX, XLS, XML) în selecție."]
 
     for nume, b_data in extrase:
-        df_nou = citeste_tabel(nume, b_data)
+        try:
+            df_nou = citeste_tabel(nume, b_data)
+        except Exception as e:
+            are_eroare = True
+            mesaje.append(f"❌ Eroare la parsarea `{nume}`: {e}")
+            continue
+
         if df_nou.empty:
-            st.warning(f"⚠️ Nu am putut citi date din `{nume}`.")
+            are_eroare = True
+            mesaje.append(f"❌ Nu am putut citi date din `{nume}`.")
             continue
 
         df_nou = df_nou.dropna(how="all").reset_index(drop=True)
         platforma = detecteaza_platforma(df_nou)
 
         if platforma == "NECUNOSCUT":
-            st.warning(f"❓ Nu am recunoscut formatul XTB sau Kraken pentru `{nume}`.")
+            are_eroare = True
+            mesaje.append(f"❌ Format nerecunoscut (nu pare XTB sau Kraken) pentru `{nume}`.")
             continue
 
         fisier_tinta = "date_xtb.csv" if platforma == "XTB" else "date_kraken.csv"
@@ -193,28 +201,65 @@ def proceseaza_fisiere(fisiere_incarcate):
             adaugate = len(df_nou)
 
         if adaugate > 0:
-            if github_save_csv(fisier_tinta, df_final, sha, f"Import {platforma}: +{adaugate} randuri"):
-                st.success(f"✅ **{platforma}** (`{nume}`): +{adaugate} înregistrări noi în `{fisier_tinta}` (Total: {len(df_final)}).")
+            ok, err_msg = github_save_csv(fisier_tinta, df_final, sha, f"Import {platforma}: +{adaugate} randuri")
+            if ok:
+                mesaje.append(f"✅ **{platforma}** (`{nume}`): +{adaugate} înregistrări noi în `{fisier_tinta}` (Total: {len(df_final)}).")
+            else:
+                are_eroare = True
+                mesaje.append(f"❌ **{platforma}** (`{nume}`): {err_msg}")
         else:
-            st.info(f"ℹ️ **{platforma}** (`{nume}`): Toate datele există deja în `{fisier_tinta}` (0 duplicate).")
+            mesaje.append(f"ℹ️ **{platforma}** (`{nume}`): Datele există deja în `{fisier_tinta}` (0 duplicate).")
 
-# --- 4. AFIȘARE INTERFAȚĂ & BUTON IMPORT ---
+    return (not are_eroare), mesaje
+
+# --- 4. AFIȘARE INTERFAȚĂ & BUTON IMPORT MANUAL ---
 casuta_status_burse()
 
 if "arata_import" not in st.session_state:
     st.session_state.arata_import = False
+if "eroare_import" not in st.session_state:
+    st.session_state.eroare_import = False
+if "mesaje_import" not in st.session_state:
+    st.session_state.mesaje_import = list()
 
-if st.button("📥 Importă Fișiere" if not st.session_state.arata_import else "✖ Închide Import"):
+if st.session_state.eroare_import:
+    st.markdown(
+        "<style>div.stButton > button:first-child { background-color:#7f1d1d !important; color:#fca5a5 !important; border:1px solid #ef4444 !important; }</style>",
+        unsafe_allow_html=True,
+    )
+    label_btn = "⚠️ Eroare Import (Închide)" if st.session_state.arata_import else "⚠️ Eroare Import — Reîncearcă"
+else:
+    label_btn = "✖ Închide Import" if st.session_state.arata_import else "📥 Importă Fișiere"
+
+if st.button(label_btn):
     st.session_state.arata_import = not st.session_state.arata_import
+    if not st.session_state.arata_import:
+        st.session_state.eroare_import = False
     st.rerun()
+
+for msg in st.session_state.mesaje_import:
+    if msg.startswith("✅"):
+        st.success(msg)
+    elif msg.startswith("ℹ️"):
+        st.info(msg)
+    else:
+        st.error(msg)
 
 if st.session_state.arata_import:
     fisiere = st.file_uploader(
         "Selectează unul sau mai multe fișiere (ZIP, XLSX, XLS, CSV, XML) din XTB sau Kraken:",
         type=["zip", "xlsx", "xls", "csv", "xml"],
-        accept_multiple_files=True
+        accept_multiple_files=True,
     )
     if fisiere:
         if st.button(f"🚀 Salvează pe GitHub ({len(fisiere)} fișiere)"):
             with st.spinner("Procesez fișierele, elimin duplicatele și salvez pe GitHub..."):
-                proceseaza_fisiere(fisiere)
+                succes, mesaje = proceseaza_fisiere(fisiere)
+                st.session_state.mesaje_import = mesaje
+                if succes:
+                    st.session_state.eroare_import = False
+                    st.session_state.arata_import = False
+                else:
+                    st.session_state.eroare_import = True
+                    st.session_state.arata_import = True
+                st.rerun()
