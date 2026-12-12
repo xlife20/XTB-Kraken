@@ -63,77 +63,66 @@ def casuta_status_burse():
     eu_txt = status_bolsa_madrid(acum_es)
     ora_txt = f"🕒 {acum_es.strftime('%H:%M')} 🇪🇸 / {acum_us.strftime('%H:%M')} 🇺🇸"
 
-    html_card = f"""
-    <style>
-        .status-card {{
-            background-color: #132238;
-            border: 1px solid #26436c;
-            border-radius: 10px;
-            padding: 14px 18px;
-            color: #e2e8f0;
-            font-family: 'Segoe UI', sans-serif;
-            text-align: center;
-            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
-            overflow: hidden;
-        }}
-        .status-header {{
-            font-size: 13px;
-            font-weight: 700;
-            letter-spacing: 0.8px;
-            color: #93c5fd;
-            margin-bottom: 10px;
-            text-transform: uppercase;
-        }}
-        .ticker-wrap {{
-            width: 100%;
-            overflow: hidden;
-            white-space: nowrap;
-            margin: 6px 0;
-        }}
-        .ticker-move {{
-            display: inline-block;
-            padding-left: 100%;
-            animation: ticker 18s linear infinite;
-            font-size: 14px;
-            font-weight: 600;
-            color: #f8fafc;
-        }}
-        .ticker-move:hover {{
-            animation-play-state: paused;
-        }}
-        .crypto-line {{
-            font-size: 13px;
-            color: #cbd5e1;
-            margin-top: 8px;
-            padding-top: 8px;
-            border-top: 1px solid #1e3a5f;
-        }}
-        @keyframes ticker {{
-            0%   {{ transform: translate3d(0, 0, 0); }}
-            100% {{ transform: translate3d(-100%, 0, 0); }}
-        }}
-    </style>
+    html_card = f"""<style>
+.status-card {{
+    background-color: #132238;
+    border: 1px solid #26436c;
+    border-radius: 10px;
+    padding: 14px 18px;
+    color: #e2e8f0;
+    font-family: 'Segoe UI', sans-serif;
+    text-align: center;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+}}
+.status-header {{
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: #93c5fd;
+    margin-bottom: 10px;
+    text-transform: uppercase;
+}}
+.ticker-wrap {{
+    width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    margin: 6px 0;
+}}
+.ticker-move {{
+    display: inline-block;
+    padding-left: 100%;
+    animation: ticker 18s linear infinite;
+    font-size: 14px;
+    font-weight: 600;
+    color: #f8fafc;
+}}
+.ticker-move:hover {{
+    animation-play-state: paused;
+}}
+.crypto-line {{
+    font-size: 13px;
+    color: #cbd5e1;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #1e3a5f;
+}}
+@keyframes ticker {{
+    0%   {{ transform: translate3d(0, 0, 0); }}
+    100% {{ transform: translate3d(-100%, 0, 0); }}
+}}
+</style>
+<div class="status-card">
+<div class="status-header">🏦 STATUS BURSE LIVE</div>
+<div class="ticker-wrap">
+<div class="ticker-move">🇺🇸 Status Wall Street: {ws_txt} &nbsp;&nbsp;&nbsp;•&nbsp;&nbsp;&nbsp; {ora_txt}</div>
+</div>
+<div class="ticker-wrap">
+<div class="ticker-move" style="animation-duration: 16s;">🇪🇺 Status Europa / Xetra / Madrid: {eu_txt}</div>
+</div>
+<div class="crypto-line">₿ Piața Crypto: 🟢 <strong>24/7 ACTIVĂ</strong></div>
+</div>"""
 
-    <div class="status-card">
-        <div class="status-header">🏦 STATUS BURSE LIVE</div>
-        
-        <div class="ticker-wrap">
-            <div class="ticker-move">
-                🇺🇸 Status Wall Street: {ws_txt} &nbsp;&nbsp;&nbsp;•&nbsp;&nbsp;&nbsp; {ora_txt}
-            </div>
-        </div>
-
-        <div class="ticker-wrap">
-            <div class="ticker-move" style="animation-duration: 16s;">
-                🇪🇺 Status Europa / Xetra / Madrid: {eu_txt}
-            </div>
-        </div>
-
-        <div class="crypto-line">
-            ₿ Piața Crypto: 🟢 <strong>24/7 ACTIVĂ</strong>
-        </div>
-    </div>
-    """
     st.markdown(html_card, unsafe_allow_html=True)
 
 casuta_status_burse()
