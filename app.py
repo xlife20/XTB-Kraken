@@ -100,7 +100,6 @@ def get_date_live_activ(yf_sym):
         close = hist["Close"].dropna()
         pret_curent = float(close.iloc[-1])
 
-        # RSI (14)
         rsi_val = None
         if len(close) >= 15:
             delta = close.diff()
@@ -109,7 +108,6 @@ def get_date_live_activ(yf_sym):
             rs = gain / loss
             rsi_val = float((100 - (100 / (1 + rs))).iloc[-1])
 
-        # vs SMA 200 %
         sma200_pct = None
         if len(close) >= 200:
             sma200 = float(close.rolling(200).mean().iloc[-1])
@@ -122,7 +120,6 @@ def get_date_live_activ(yf_sym):
         mon_yf = str(info.get("currency") or "EUR")
         div_rate = float(info.get("dividendRate") or 0.0)
 
-        # Ajustare pence UK (GBp -> GBP)
         if mon_yf == "GBp":
             pret_curent = pret_curent / 100.0
             div_rate = div_rate / 100.0
@@ -140,7 +137,6 @@ def construieste_tabel_xtb_real(df_xtb):
     if df_open.empty:
         return pd.DataFrame()
 
-    # Calculăm dividendele reale încasate din XTB Cash (DIVIDENT + Withholding Tax)
     dividende_reale = {}
     if "_tip_raport" in df_xtb.columns:
         df_cash = df_xtb[df_xtb["_tip_raport"] == "XTB Cash"].copy()
@@ -150,7 +146,6 @@ def construieste_tabel_xtb_real(df_xtb):
             df_div["amt"] = pd.to_numeric(df_div["Amount"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
             for _, r in df_div.iterrows():
                 comm = str(r.get("Comment", "")).upper()
-                # Primul cuvânt din Comment în XTB este simbolul (ex: ARE.US USD ...)
                 sim_c = comm.split()[0] if comm.split() else ""
                 if sim_c:
                     dividende_reale[sim_c] = dividende_reale.get(sim_c, 0.0) + float(r["amt"])
@@ -158,27 +153,27 @@ def construieste_tabel_xtb_real(df_xtb):
     cursuri_live = get_curs_live_eur()
     randuri = list()
 
-    col_sym = next((c for c in df_open.columns if any(k in str(c).lower() for k in ["symbol", "símbolo", "instrument", "ticker"])), None)
-    col_vol = next((c for c in df_open.columns if any(k in str(c).lower() for k in ["volume", "volumen", "cant", "lot"])), None)
-    col_prt = next((c for c in df_open.columns if any(k in str(c).lower() for k in ["open price", "precio de apertura", "open", "pret"])), None)
+    col_ticker = "Ticker" if "Ticker" in df_open.columns else ("Symbol" if "Symbol" in df_open.columns else df_open.columns[1])
+    col_inst = "Instrument" if "Instrument" in df_open.columns else col_ticker
+    col_pret = "Open Price" if "Open Price" in df_open.columns else "Open price"
+    col_purch = "Purchase Value" if "Purchase Value" in df_open.columns else None
 
-    if not col_sym or not col_vol or not col_prt:
-        st.error(f"Coloane găsite în XTB Open: {list(df_open.columns)}")
-        return pd.DataFrame()
-
-    df_open["vol_num"] = pd.to_numeric(df_open[col_vol].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
-    df_open["pret_num"] = pd.to_numeric(df_open[col_prt].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+    df_open["vol_num"] = pd.to_numeric(df_open["Volume"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+    df_open["pret_num"] = pd.to_numeric(df_open[col_pret].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+    if col_purch:
+        df_open["purch_num"] = pd.to_numeric(df_open[col_purch].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
     df_open = df_open[df_open["vol_num"] > 0]
 
-    for sim_xtb, grup in df_open.groupby(col_sym, sort=False):
+    for sim_xtb, grup in df_open.groupby(col_ticker, sort=False):
         sim_xtb_str = str(sim_xtb).strip()
         yf_sym = xtb_to_yf_ticker(sim_xtb_str)
         actiuni = float(grup["vol_num"].sum())
         pret_mediu = float((grup["vol_num"] * grup["pret_num"]).sum() / actiuni)
+        nume_xtb = str(grup[col_inst].iloc[0]).strip()
 
         date_live = get_date_live_activ(yf_sym)
         if date_live:
-            companie = date_live["nume"]
+            companie = nume_xtb if nume_xtb and nume_xtb != "nan" else date_live["nume"]
             sector = date_live["sector"]
             moneda = date_live["moneda"]
             pret_curent = date_live["pret"]
@@ -186,19 +181,22 @@ def construieste_tabel_xtb_real(df_xtb):
             sma200_pct = date_live["sma200_pct"]
             div_an_unit = date_live["div_rate"]
         else:
-            companie, sector, moneda = yf_sym, "Acțiuni / Altele", "USD" if sim_xtb_str.endswith(".US") else "EUR"
+            companie = nume_xtb if nume_xtb and nume_xtb != "nan" else yf_sym
+            sector = "Acțiuni / Altele"
+            moneda = "USD" if sim_xtb_str.upper().endswith(".US") else ("GBP" if sim_xtb_str.upper().endswith(".UK") else "EUR")
             pret_curent, rsi_val, sma200_pct, div_an_unit = pret_mediu, None, None, 0.0
 
-        # Ajustare preț mediu dacă în XTB UK a fost în pence (GBX > 100) dar Yahoo e în GBP
         if sim_xtb_str.upper().endswith(".UK") and moneda == "GBP" and pret_mediu > pret_curent * 20:
             pret_mediu = pret_mediu / 100.0
 
-        # Valoare investită în EUR la cursul istoric al fiecărei tranșe
-        val_investita_eur = 0.0
-        mon_ist = "GBX" if (sim_xtb_str.upper().endswith(".UK") and moneda == "GBP") else moneda
-        for _, r_tr in grup.iterrows():
-            curs_ist = get_curs_istoric_eur(mon_ist, r_tr.get("Open time", datetime.now()))
-            val_investita_eur += float(r_tr["vol_num"] * r_tr["pret_num"]) * curs_ist
+        if col_purch and grup["purch_num"].sum() > 0:
+            val_investita_eur = float(grup["purch_num"].sum())
+        else:
+            mon_ist = "GBX" if (sim_xtb_str.upper().endswith(".UK") and moneda == "GBP") else moneda
+            val_investita_eur = sum(
+                float(r["vol_num"] * r["pret_num"]) * get_curs_istoric_eur(mon_ist, r.get("Open Time (UTC)", datetime.now()))
+                for _, r in grup.iterrows()
+            )
 
         curs_acum = cursuri_live.get(moneda, 1.0)
         val_piata_eur = actiuni * pret_curent * curs_acum
@@ -244,17 +242,18 @@ def actualizeaza_tabel_portofoliu():
     randuri = list()
     df_xtb, _ = github_get_csv("date_xtb.csv")
     if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
-        for _, row in df_xtb[df_xtb["_tip_raport"] == "XTB Open"].iterrows():
-            simbol = str(row.get("Symbol", "")).strip()
+        df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"]
+        col_ticker = "Ticker" if "Ticker" in df_open.columns else "Symbol"
+        col_purch = "Purchase Value" if "Purchase Value" in df_open.columns else None
+        for _, row in df_open.iterrows():
+            simbol = str(row.get(col_ticker, "")).strip()
             vol = pd.to_numeric(str(row.get("Volume", 0)).replace(",", "."), errors="coerce") or 0.0
-            pret = pd.to_numeric(str(row.get("Open price", 0)).replace(",", "."), errors="coerce") or 0.0
             if vol > 0:
-                mon_ist = "GBX" if simbol.upper().endswith(".UK") else ("USD" if simbol.upper().endswith(".US") else "EUR")
-                curs = get_curs_istoric_eur(mon_ist, row.get("Open time", datetime.now()))
+                cost_eur = pd.to_numeric(str(row.get(col_purch, 0)).replace(",", "."), errors="coerce") or 0.0
                 randuri.append({
                     "Platforma": "XTB", "Cont": row.get("_cont", "XTB"), "Simbol": simbol,
-                    "Cantitate": vol, "Cost_Investit_EUR": round(vol * pret * curs, 2),
-                    "Data": str(row.get("Open time", ""))[:10]
+                    "Cantitate": vol, "Cost_Investit_EUR": round(float(cost_eur), 2),
+                    "Data": str(row.get("Open Time (UTC)", ""))[:10]
                 })
 
     df_krk, _ = github_get_csv("date_kraken.csv")
@@ -292,7 +291,6 @@ def actualizeaza_tabel_portofoliu():
     github_save_csv("portofoliu_activ.csv", df_port, sha, "Actualizare portofoliu_activ.csv")
     return df_port
 
-@st.cache_data(ttl=120)
 def get_sume_header():
     dep_xtb, dep_krk = 0.0, 0.0
     df_xtb, _ = github_get_csv("date_xtb.csv")
@@ -311,11 +309,21 @@ def get_sume_header():
         s = pd.to_numeric(d["amount"].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
         dep_krk = float(s[s > 0].sum())
 
-    df_port, _ = github_get_csv("portofoliu_activ.csv")
-    if df_port.empty and (not df_xtb.empty or not df_krk.empty):
-        df_port = actualizeaza_tabel_portofoliu()
-    inv_tot = float(pd.to_numeric(df_port["Cost_Investit_EUR"], errors="coerce").fillna(0).sum()) if not df_port.empty else 0.0
-    return dep_xtb + dep_krk, inv_tot
+    inv_xtb = 0.0
+    if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
+        df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"]
+        if "Purchase Value" in df_open.columns:
+            inv_xtb = float(pd.to_numeric(df_open["Purchase Value"].astype(str).str.replace(",", "."), errors="coerce").fillna(0).sum())
+
+    inv_krk = 0.0
+    if not df_krk.empty and "type" in df_krk.columns and "amount" in df_krk.columns:
+        tr = df_krk[df_krk["type"].astype(str).str.lower() == "trade"]
+        if "asset" in tr.columns:
+            tr = tr[tr["asset"].astype(str).str.upper().str.contains("EUR")]
+        s_tr = pd.to_numeric(tr["amount"].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
+        inv_krk = max(0.0, float(-s_tr.sum()))
+
+    return dep_xtb + dep_krk, inv_xtb + inv_krk
 
 # --- 4. BANDA DE SUS ---
 @st.cache_data(ttl=60)
@@ -388,7 +396,7 @@ def citeste_tabel(nume_fisier, b_data):
     elif ext in ["xlsx", "xls"]:
         excel = pd.ExcelFile(io.BytesIO(b_data))
         rez = list()
-        chei = ["position", "symbol", "open price", "close price", "profit", "volume", "type", "time", "id", "comment", "amount", "txid", "asset"]
+        chei = ["position", "symbol", "ticker", "open price", "close price", "profit", "volume", "type", "time", "id", "comment", "amount", "txid", "asset"]
         for sh in excel.sheet_names:
             df = excel.parse(sh)
             for i in range(min(25, len(df))):
@@ -411,9 +419,9 @@ def identifica_destinatie(df, sheet):
         return "KRAKEN", "date_kraken.csv"
     if "cash" in sl or ("id" in cols and "comment" in cols and "amount" in cols):
         return "XTB Cash", "date_xtb.csv"
-    if "open" in sl or ("position" in cols and "close price" not in cols and "symbol" in cols):
+    if "open" in sl or (("position" in cols or "ticker" in cols) and "close price" not in cols):
         return "XTB Open", "date_xtb.csv"
-    if "closed" in sl or ("position" in cols and "close price" in cols):
+    if "closed" in sl or (("position" in cols or "ticker" in cols) and "close price" in cols):
         return "XTB Closed", "date_xtb.csv"
     return "NECUNOSCUT", ""
 
@@ -520,8 +528,7 @@ if st.session_state.arata_b1:
         if not df_tabel_xtb.empty:
             st.dataframe(df_tabel_xtb, use_container_width=True, hide_index=True)
         else:
-            st.warning(f"Tipuri găsite: {df_xtb_raw['_tip_raport'].unique().tolist() if '_tip_raport' in df_xtb_raw.columns else 'Lipsă'}")
-            st.dataframe(df_xtb_raw.head(5))
+            st.info("Nu există poziții deschise în `date_xtb.csv`.")
     else:
         st.info("Nu există încă date în `date_xtb.csv`.")
 
