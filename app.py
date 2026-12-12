@@ -11,7 +11,6 @@ import yfinance as yf
 
 st.set_page_config(page_title="XTB & Kraken Live", page_icon="🏦", layout="wide")
 
-
 # --- 1. BANDA STATUS BURSE (MODEL 5 COMPACT) ---
 @st.cache_data(ttl=60)
 def get_indice(ticker, nume):
@@ -24,7 +23,6 @@ def get_indice(ticker, nume):
     except Exception:
         return f"<div class='idx'><div class='lbl'>{nume}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
-
 def get_status(acum_es, start_m, end_m):
     if acum_es.weekday() >= 5:
         return "<span class='st-red'>● ÎNCHIS</span>"
@@ -34,7 +32,6 @@ def get_status(acum_es, start_m, end_m):
     if m <= end_m:
         return "<span class='st-grn'>● DESCHIS</span>"
     return "<span class='st-red'>● ÎNCHIS</span>"
-
 
 @st.fragment(run_every=60)
 def casuta_status_burse():
@@ -80,7 +77,6 @@ def casuta_status_burse():
     )
     st.markdown(css + html, unsafe_allow_html=True)
 
-
 # --- 2. SINCRONIZARE GITHUB ---
 def github_get_csv(filepath):
     token = st.secrets.get("GITHUB_TOKEN", "")
@@ -96,7 +92,6 @@ def github_get_csv(filepath):
         content = base64.b64decode(data["content"]).decode("utf-8")
         return pd.read_csv(io.StringIO(content)), data["sha"]
     return pd.DataFrame(), None
-
 
 def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
     token = st.secrets.get("GITHUB_TOKEN", "")
@@ -115,8 +110,18 @@ def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
         return True, ""
     return False, f"Eroare GitHub ({r.status_code}): {r.json().get('message', 'Necunoscută')}"
 
+# --- 3. PARSARE INTELIGENTĂ PE BAZA STRUCTURII REALE XTB & KRAKEN ---
+def curata_tabel_xtb(df):
+    # Elimină coloanele complet goale (Unnamed) și rândurile de Total
+    df = df.loc[:, [c for c in df.columns if pd.notna(c) and not str(c).startswith("Unnamed")]]
+    df = df.dropna(how="all").reset_index(drop=True)
+    if df.empty:
+        return df
+    prima_col = df.columns[0]
+    df = df[~df[prima_col].astype(str).str.lower().str.contains("total", na=False)]
+    df = df[df[prima_col].notna()].reset_index(drop=True)
+    return df
 
-# --- 3. DETECȚIE PLATFORMĂ, PARSARE ȘI DEDUPLICARE ---
 def citeste_tabel(nume_fisier, continut_bytes):
     ext = nume_fisier.lower().split(".")[-1]
     if ext == "csv":
@@ -124,7 +129,7 @@ def citeste_tabel(nume_fisier, continut_bytes):
             try:
                 df = pd.read_csv(io.BytesIO(continut_bytes), sep=sep)
                 if len(df.columns) > 1:
-                    return [(nume_fisier, df)]
+                    return [(nume_fisier, "AUTO", df)]
             except Exception:
                 pass
     elif ext in ["xlsx", "xls"]:
@@ -132,49 +137,57 @@ def citeste_tabel(nume_fisier, continut_bytes):
         rezultate = list()
         cuvinte_cheie = [
             "position", "symbol", "open price", "close price", "profit", "volume", "type", "time",
-            "posición", "símbolo", "precio", "beneficio", "volumen", "tipo", "fecha", "importe",
+            "id", "comment", "amount", "posición", "símbolo", "precio", "beneficio", "importe",
             "txid", "refid", "aclass", "asset", "wallet", "fee"
         ]
         for sheet in excel.sheet_names:
             df = excel.parse(sheet)
             for i in range(min(25, len(df))):
                 row_vals = [str(x).lower().strip() for x in df.iloc[i].values]
-                if sum(1 for k in cuvinte_cheie if k in row_vals) >= 2:
+                if sum(1 for k in cuvinte_cheie if k in row_vals) >= 3:
                     df.columns = df.iloc[i]
-                    df = df.iloc[i + 1:].reset_index(drop=True)
-                    rezultate.append((f"{nume_fisier} [{sheet}]", df))
+                    df = curata_tabel_xtb(df.iloc[i + 1:])
+                    if not df.empty:
+                        rezultate.append((f"{nume_fisier} [{sheet}]", sheet, df))
                     break
         return rezultate
     elif ext == "xml":
-        return [(nume_fisier, pd.read_xml(io.BytesIO(continut_bytes)))]
+        return [(nume_fisier, "AUTO", pd.read_xml(io.BytesIO(continut_bytes)))]
     return list()
 
-
-def detecteaza_platforma(df):
+def identifica_destinatie(df, sheet_name):
     cols = [str(c).lower().strip() for c in df.columns]
-    xtb_keys = [
-        "position", "open price", "close price", "profit", "symbol",
-        "posición", "símbolo", "beneficio", "volumen", "importe", "open time", "close time"
-    ]
-    kraken_keys = ["txid", "refid", "aclass", "asset", "wallet", "fee"]
-    if any(k in cols for k in xtb_keys):
-        return "XTB"
-    if any(k in cols for k in kraken_keys):
-        return "KRAKEN"
-    return "NECUNOSCUT"
+    s_low = str(sheet_name).lower()
 
+    # 1. Kraken Ledger
+    if "txid" in cols and "asset" in cols:
+        return "KRAKEN", "kraken_ledger.csv"
 
-def genereaza_amprenta(df):
-    df.columns = [f"col_{i}_{str(c)}" for i, c in enumerate(df.columns)]
+    # 2. XTB Cash Operations (Depuneri, Dividende, Taxe)
+    if "cash" in s_low or ("id" in cols and "comment" in cols and "amount" in cols):
+        return "XTB Cash", "xtb_cash.csv"
+
+    # 3. XTB Open Positions
+    if "open" in s_low or ("position" in cols and "close price" not in cols and "symbol" in cols):
+        return "XTB Open", "xtb_open.csv"
+
+    # 4. XTB Closed Positions
+    if "closed" in s_low or ("position" in cols and "close price" in cols):
+        return "XTB Closed", "xtb_closed.csv"
+
+    return "NECUNOSCUT", ""
+
+def genereaza_amprenta(df, sursa_extra=""):
+    df_tmp = df.copy()
+    df_tmp.columns = [f"col_{i}_{str(c)}" for i, c in enumerate(df_tmp.columns)]
     return (
-        df.fillna("")
+        df_tmp.fillna("")
         .astype(str)
         .apply(
-            lambda r: hashlib.md5("|".join(r.values).encode("utf-8")).hexdigest(),
+            lambda r: hashlib.md5(f"{sursa_extra}|{'|'.join(r.values)}".encode("utf-8")).hexdigest(),
             axis=1,
         )
     )
-
 
 def proceseaza_fisiere(fisiere_incarcate):
     extrase = list()
@@ -195,7 +208,7 @@ def proceseaza_fisiere(fisiere_incarcate):
         return False, [f"❌ Eroare la citirea arhivei/fișierului: {e}"]
 
     if not extrase:
-        return False, ["❌ Nu s-au găsit fișiere valide (CSV, XLSX, XLS, XML) în selecție."]
+        return False, ["❌ Nu s-au găsit fișiere valide în selecție."]
 
     for nume_brut, b_data in extrase:
         try:
@@ -205,25 +218,21 @@ def proceseaza_fisiere(fisiere_incarcate):
             mesaje.append(f"❌ Eroare la parsarea `{nume_brut}`: {e}")
             continue
 
-        if not tabele:
-            are_eroare = True
-            mesaje.append(f"❌ Nu am găsit tabele cu tranzacții în `{nume_brut}`.")
-            continue
+        # Extrage numărul contului XTB din numele fișierului (ex: EUR_51737181 sau CRYPTO_56862589)
+        cont_tag = nume_brut.split("/")[-1].split("_20")[0]
 
-        for nume, df_nou in tabele:
-            df_nou = df_nou.dropna(how="all").reset_index(drop=True)
+        for nume, sheet_name, df_nou in tabele:
             if df_nou.empty:
                 continue
 
-            platforma = detecteaza_platforma(df_nou)
-            if platforma == "NECUNOSCUT":
+            eticheta, fisier_tinta = identifica_destinatie(df_nou, sheet_name)
+            if eticheta == "NECUNOSCUT":
                 are_eroare = True
                 mesaje.append(f"❌ Format nerecunoscut pentru `{nume}`.")
                 continue
 
-            fisier_tinta = "date_xtb.csv" if platforma == "XTB" else "date_kraken.csv"
-            df_nou["_hash_unic"] = genereaza_amprenta(df_nou)
-            df_nou["_sursa_foaie"] = nume
+            df_nou["_cont"] = cont_tag
+            df_nou["_hash_unic"] = genereaza_amprenta(df_nou, cont_tag)
 
             df_vechi, sha = github_get_csv(fisier_tinta)
             if not df_vechi.empty and "_hash_unic" in df_vechi.columns:
@@ -236,14 +245,14 @@ def proceseaza_fisiere(fisiere_incarcate):
                 adaugate = len(df_nou)
 
             if adaugate > 0:
-                ok, err_msg = github_save_csv(fisier_tinta, df_final, sha, f"Import {platforma}: +{adaugate} randuri")
+                ok, err_msg = github_save_csv(fisier_tinta, df_final, sha, f"Import {eticheta}: +{adaugate} randuri")
                 if ok:
-                    mesaje.append(f"✅ **{platforma}** (`{nume}`): +{adaugate} înregistrări noi în `{fisier_tinta}` (Total: {len(df_final)}).")
+                    mesaje.append(f"✅ **{eticheta}** (`{nume}`): +{adaugate} rânduri noi în `{fisier_tinta}` (Total: {len(df_final)}).")
                 else:
                     are_eroare = True
-                    mesaje.append(f"❌ **{platforma}** (`{nume}`): {err_msg}")
+                    mesaje.append(f"❌ **{eticheta}** (`{nume}`): {err_msg}")
             else:
-                mesaje.append(f"ℹ️ **{platforma}** (`{nume}`): Datele există deja în `{fisier_tinta}` (0 duplicate).")
+                mesaje.append(f"ℹ️ **{eticheta}** (`{nume}`): Datele există deja în `{fisier_tinta}` (0 duplicate).")
 
     return (not are_eroare), mesaje
 
