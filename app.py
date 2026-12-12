@@ -1,265 +1,277 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
-import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
 
-st.set_page_config(
-    page_title="XTB-Kraken | Investment Dashboard",
-    page_icon="🟢",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
-# Stil CSS global inspirat din LWIX Emerald Dark Dashboard
-st.markdown("""
-<style>
-    /* Fundal general */
-    .stApp {
-        background-color: #070b0a;
-        color: #f8fafc;
-        font-family: 'Inter', 'Segoe UI', sans-serif;
-    }
-    section[data-testid="stSidebar"] {
-        background-color: #0b1210;
-        border-right: 1px solid #152620;
-    }
-    /* Carduri */
-    .lwix-card {
-        background-color: #0d1613;
-        border: 1px solid #182c25;
-        border-radius: 16px;
-        padding: 18px 20px;
-        margin-bottom: 14px;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-    }
-    .lwix-title {
-        font-size: 13px;
-        color: #8ba39b;
-        font-weight: 600;
-        margin-bottom: 6px;
-    }
-    .lwix-value {
-        font-size: 26px;
-        font-weight: 800;
-        color: #ffffff;
-        letter-spacing: -0.5px;
-    }
-    .badge-emerald {
-        background: rgba(16, 185, 129, 0.15);
-        color: #10b981;
-        border: 1px solid rgba(16, 185, 129, 0.35);
-        padding: 3px 9px;
-        border-radius: 20px;
-        font-size: 11.5px;
-        font-weight: 700;
-    }
-    .badge-red {
-        background: rgba(239, 68, 68, 0.15);
-        color: #f87171;
-        border: 1px solid rgba(239, 68, 68, 0.35);
-        padding: 3px 9px;
-        border-radius: 20px;
-        font-size: 11.5px;
-        font-weight: 700;
-    }
-    .badge-yellow {
-        background: rgba(245, 158, 11, 0.15);
-        color: #fbbf24;
-        border: 1px solid rgba(245, 158, 11, 0.35);
-        padding: 3px 9px;
-        border-radius: 20px;
-        font-size: 11.5px;
-        font-weight: 700;
-    }
-    .market-item {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 10px 0;
-        border-bottom: 1px solid #152620;
-        font-size: 13.5px;
-    }
-    .market-item:last-child { border-bottom: none; }
-    .progress-bg {
-        width: 100%;
-        height: 6px;
-        background: #152620;
-        border-radius: 6px;
-        margin: 8px 0;
-        overflow: hidden;
-    }
-    .progress-fill {
-        height: 100%;
-        background: linear-gradient(90deg, #059669, #10b981);
-        border-radius: 6px;
-    }
-</style>
-""", unsafe_allow_html=True)
+st.set_page_config(page_title="Status Burse Live", page_icon="🏦", layout="centered")
 
 @st.cache_data(ttl=60)
-def get_ticker_info(ticker):
+def get_date_indice(ticker):
     try:
         data = yf.Ticker(ticker).history(period="5d")
         if len(data) >= 2:
-            ieri = data["Close"].iloc[-2]
-            azi = data["Close"].iloc[-1]
-            pct = ((azi - ieri) / ieri) * 100
-            return azi, pct
+            inchidere_ieri = data["Close"].iloc[-2]
+            pret_curent = data["Close"].iloc[-1]
+            pct = ((pret_curent - inchidere_ieri) / inchidere_ieri) * 100
+            culoare = "#10b981" if pct >= 0 else "#ef4444"
+            icon = "▲" if pct >= 0 else "▼"
+            pret_fmt = f"{pret_curent:,.2f}"
+            return (
+                f"<div class='idx-price'>{pret_fmt}</div>"
+                f"<div class='idx-pct' style='color:{culoare};'>{icon} {pct:+.2f}%</div>"
+            )
     except Exception:
         pass
-    return 0.0, 0.0
+    return "<div class='idx-price'>N/A</div><div class='idx-pct' style='color:#64748b;'>—</div>"
 
-# --- SIDEBAR (Meniu lateral stil LWIX) ---
-with st.sidebar:
-    st.markdown("### 🟢 XTB · KRAKEN")
-    st.caption("INVESTMENT DASHBOARD")
-    st.markdown("---")
-    pagina = st.radio(
-        "Navigare",
-        ["📊 Dashboard Principal", "🏦 Status Burse Live", "₿ Portofoliu Crypto", "📈 Acțiuni & ETF"],
-        label_visibility="collapsed"
-    )
-    st.markdown("---")
-    st.markdown("""
-    <div class="lwix-card" style="padding:12px;">
-        <div style="font-size:12px; color:#8ba39b;">Cont Conectat</div>
-        <div style="font-size:14px; font-weight:700; color:#10b981;">● XTB + Kraken Live</div>
-    </div>
-    """, unsafe_allow_html=True)
+def get_status_europa(acum_es):
+    if acum_es.weekday() >= 5:
+        return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHISĂ</span><span class='time-left'>Weekend</span>"
+    minute_zi = acum_es.hour * 60 + acum_es.minute
+    deschidere = 9 * 60
+    inchidere = 17 * 60 + 30
 
-# --- FUNCȚIE STATUS BURSE LIVE (Actualizare la 60s) ---
+    if minute_zi < deschidere:
+        ramase = deschidere - minute_zi
+        return f"<span class='pill pill-yellow'><span class='dot dot-yellow'></span> ÎN AȘTEPTARE</span><span class='time-left'>deschidere în {ramase // 60}h {ramase % 60:02d}m</span>"
+    elif minute_zi <= inchidere:
+        ramase = inchidere - minute_zi
+        return f"<span class='pill pill-green'><span class='dot dot-green'></span> DESCHISĂ</span><span class='time-left'>închidere în {ramase // 60}h {ramase % 60:02d}m</span>"
+    else:
+        return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHISĂ</span><span class='time-left'>După program</span>"
+
+def get_status_us(acum_es):
+    minute_es = acum_es.hour * 60 + acum_es.minute
+    deschidere_ws = 15 * 60 + 30
+    inchidere_ws = 22 * 60
+
+    if acum_es.weekday() >= 5:
+        return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHIS</span><span class='time-left'>Weekend</span>", 0
+    elif minute_es < deschidere_ws:
+        ramase = deschidere_ws - minute_es
+        return f"<span class='pill pill-yellow'><span class='dot dot-yellow'></span> ÎN AȘTEPTARE</span><span class='time-left'>deschidere în {ramase // 60}h {ramase % 60:02d}m</span>", 0
+    elif minute_es <= inchidere_ws:
+        ramase = inchidere_ws - minute_es
+        ora_zecimal = acum_es.hour + acum_es.minute / 60
+        prog = min(7, max(0, round(ora_zecimal - 15.5)))
+        procent = int(((minute_es - deschidere_ws) / (inchidere_ws - deschidere_ws)) * 100)
+        return f"<span class='pill pill-green'><span class='dot dot-green'></span> LIVE</span><span class='time-left'>închidere în {ramase // 60}h {ramase % 60:02d}m ({prog}/7h)</span>", procent
+    else:
+        return "<span class='pill pill-red'><span class='dot dot-red'></span> ÎNCHIS</span><span class='time-left'>Sesiune încheiată</span>", 0
+
 @st.fragment(run_every=60)
-def widget_status_burse():
+def casuta_status_burse():
     acum_es = datetime.now(ZoneInfo("Europe/Madrid"))
     acum_us = datetime.now(ZoneInfo("America/New_York"))
-    min_es = acum_es.hour * 60 + acum_es.minute
 
-    # Status Wall Street
-    if acum_es.weekday() >= 5:
-        ws_status = "<span class='badge-red'>● ÎNCHIS (Weekend)</span>"
-        bara = ""
-    elif min_es < 15 * 60 + 30:
-        r = (15 * 60 + 30) - min_es
-        ws_status = f"<span class='badge-yellow'>⏳ Deschide în {r//60}h {r%60:02d}m</span>"
-        bara = ""
-    elif min_es <= 22 * 60:
-        r = (22 * 60) - min_es
-        pct_sesiune = int(((min_es - 930) / 390) * 100)
-        ws_status = f"<span class='badge-emerald'>● LIVE · -{r//60}h {r%60:02d}m</span>"
-        bara = f"<div class='progress-bg'><div class='progress-fill' style='width:{pct_sesiune}%;'></div></div>"
-    else:
-        ws_status = "<span class='badge-red'>● ÎNCHIS</span>"
-        bara = ""
+    ws_status, procent_ws = get_status_us(acum_es)
+    eu_status = get_status_europa(acum_es)
 
-    # Status Europa
-    if acum_es.weekday() >= 5:
-        eu_status = "<span class='badge-red'>● ÎNCHISĂ</span>"
-    elif 9 * 60 <= min_es <= 17 * 60 + 30:
-        r = (17 * 60 + 30) - min_es
-        eu_status = f"<span class='badge-emerald'>● DESCHISĂ · -{r//60}h {r%60:02d}m</span>"
-    else:
-        eu_status = "<span class='badge-red'>● ÎNCHISĂ</span>"
+    sp = get_date_indice("^GSPC")
+    nas = get_date_indice("^IXIC")
+    vix = get_date_indice("^VIX")
 
-    st.markdown(f"""
-    <div class="lwix-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-            <span style="font-weight:700; font-size:15px; color:#10b981;">🏦 STATUS BURSE LIVE</span>
-            <span style="font-size:12px; color:#8ba39b;">🕒 {acum_es.strftime('%H:%M')} 🇪🇸 | {acum_us.strftime('%H:%M')} 🇺🇸</span>
-        </div>
-        <div class="market-item">
-            <span>🇺🇸 <b>Wall Street (NYSE)</b></span>
-            <span>{ws_status}</span>
-        </div>
-        {bara}
-        <div class="market-item">
-            <span>🇪🇺 <b>Europa / Madrid</b></span>
-            <span>{eu_status}</span>
-        </div>
-        <div class="market-item">
-            <span>₿ <b>Piața Crypto</b></span>
-            <span><span class='badge-emerald'>● 24/7 ACTIVĂ</span></span>
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    bara_ws = ""
+    if procent_ws > 0:
+        bara_ws = f"""<div class='progress-track'><div class='progress-fill' style='width:{procent_ws}%;'></div></div>"""
 
-# --- LAYOUT PRINCIPAL ---
-col_main, col_right = st.columns([2.2, 1])
+    html_card = f"""<style>
+.stApp {{
+    background-color: #0b111e;
+}}
+.card-box {{
+    background: #121c2d;
+    border: 1px solid #1f2e47;
+    border-radius: 16px;
+    padding: 24px 28px;
+    max-width: 560px;
+    margin: 10px auto;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    color: #f1f5f9;
+}}
+.header-bar {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #1e2d45;
+    margin-bottom: 16px;
+}}
+.header-title {{
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    color: #93c5fd;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}}
+.clock-pill {{
+    background: #0b1220;
+    border: 1px solid #1e2d45;
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #cbd5e1;
+}}
+.row-item {{
+    padding: 12px 0;
+    border-bottom: 1px solid #1a273d;
+}}
+.row-item.no-border {{
+    border-bottom: none;
+}}
+.row-flex {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}}
+.mkt-label {{
+    font-size: 15px;
+    font-weight: 600;
+    color: #f8fafc;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}}
+.status-right {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}}
+.pill {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+}}
+.pill-green {{
+    background: rgba(16, 185, 129, 0.14);
+    color: #34d399;
+    border: 1px solid rgba(52, 211, 153, 0.35);
+}}
+.pill-red {{
+    background: rgba(239, 68, 68, 0.14);
+    color: #f87171;
+    border: 1px solid rgba(248, 113, 113, 0.35);
+}}
+.pill-yellow {{
+    background: rgba(245, 158, 11, 0.14);
+    color: #fbbf24;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+}}
+.dot {{
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+}}
+.dot-green {{ background: #34d399; box-shadow: 0 0 6px #34d399; }}
+.dot-red {{ background: #f87171; }}
+.dot-yellow {{ background: #fbbf24; }}
+.time-left {{
+    font-size: 13px;
+    color: #94a3b8;
+    font-weight: 500;
+}}
+.progress-track {{
+    width: 100%;
+    height: 6px;
+    background: #1e293b;
+    border-radius: 4px;
+    margin-top: 12px;
+    overflow: hidden;
+}}
+.progress-fill {{
+    height: 100%;
+    background: linear-gradient(90deg, #10b981, #34d399);
+    border-radius: 4px;
+}}
+.indices-panel {{
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: #0d1524;
+    border: 1px solid #1e2d45;
+    border-radius: 12px;
+    padding: 14px 8px;
+    margin-top: 14px;
+    text-align: center;
+}}
+.idx-col {{
+    border-right: 1px solid #1e2d45;
+}}
+.idx-col:last-child {{
+    border-right: none;
+}}
+.idx-name {{
+    font-size: 11px;
+    font-weight: 700;
+    color: #94a3b8;
+    letter-spacing: 0.6px;
+    margin-bottom: 4px;
+}}
+.idx-price {{
+    font-size: 16px;
+    font-weight: 800;
+    color: #f8fafc;
+    margin-bottom: 2px;
+}}
+.idx-pct {{
+    font-size: 12px;
+    font-weight: 700;
+}}
+</style>
 
-with col_main:
-    # Rândul 1: Sold Portofoliu + Grafic Bare Verzi
-    c1, c2 = st.columns([1, 1.6])
-    with c1:
-        st.markdown("""
-        <div class="lwix-card" style="height:260px; display:flex; flex-direction:column; justify-content:space-between;">
-            <div>
-                <div class="lwix-title">VALOARE PORTOFOLIU</div>
-                <div class="lwix-value">2,763.52 €</div>
-                <div style="margin-top:6px;"><span class="badge-emerald">▲ +4.85% luna aceasta</span></div>
-            </div>
-            <div>
-                <div class="lwix-title">PROFIT / PIERDERE TOTAL</div>
-                <div style="font-size:20px; font-weight:700; color:#f87171;">-46.94 € (-1.67%)</div>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+<div class="card-box">
+<div class="header-bar">
+<div class="header-title">🏦 STATUS BURSE LIVE</div>
+<div class="clock-pill">🕒 {acum_es.strftime('%H:%M')} 🇪🇸 &nbsp;|&nbsp; {acum_us.strftime('%H:%M')} 🇺🇸</div>
+</div>
 
-    with c2:
-        # Grafic cu bare verzi (stil LWIX)
-        luni = ["Iul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        valori = [1850, 2100, 1980, 2340, 2590, 2763]
-        fig_bar = go.Figure(go.Bar(
-            x=luni, y=valori,
-            marker=dict(color=["#064e3b", "#047857", "#059669", "#10b981", "#34d399", "#10b981"], cornerradius=6)
-        ))
-        fig_bar.update_layout(
-            title=dict(text="Evoluție Portofoliu (€)", font=dict(size=14, color="#8ba39b")),
-            paper_bgcolor="#0d1613", plot_bgcolor="#0d1613",
-            margin=dict(l=15, r=15, t=40, b=15), height=260,
-            xaxis=dict(showgrid=False, color="#8ba39b"),
-            yaxis=dict(showgrid=True, gridcolor="#152620", color="#8ba39b")
-        )
-        st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
+<div class="row-item">
+<div class="row-flex">
+<div class="mkt-label">🇺🇸 Wall Street (NYSE)</div>
+<div class="status-right">{ws_status}</div>
+</div>
+{bara_ws}
+</div>
 
-    # Rândul 2: 3 Mini-Carduri Indici Live (S&P 500, NASDAQ, BTC/EUR)
-    sp_val, sp_pct = get_ticker_info("^GSPC")
-    nas_val, nas_pct = get_ticker_info("^IXIC")
-    btc_val, btc_pct = get_ticker_info("BTC-EUR")
+<div class="row-item">
+<div class="row-flex">
+<div class="mkt-label">🇪🇺 Europa / Madrid</div>
+<div class="status-right">{eu_status}</div>
+</div>
+</div>
 
-    m1, m2, m3 = st.columns(3)
-    for col, nume, val, pct in [
-        (m1, "S&P 500", f"{sp_val:,.2f}", sp_pct),
-        (m2, "NASDAQ", f"{nas_val:,.2f}", nas_pct),
-        (m3, "BTC / EUR", f"{btc_val:,.0f} €", btc_pct),
-    ]:
-        badge_cls = "badge-emerald" if pct >= 0 else "badge-red"
-        semn = "▲" if pct >= 0 else "▼"
-        with col:
-            st.markdown(f"""
-            <div class="lwix-card">
-                <div class="lwix-title">{nume}</div>
-                <div style="font-size:20px; font-weight:800; margin:4px 0;">{val}</div>
-                <span class="{badge_cls}">{semn} {pct:+.2f}%</span>
-            </div>
-            """, unsafe_allow_html=True)
+<div class="row-item no-border">
+<div class="row-flex">
+<div class="mkt-label">₿ Piața Crypto</div>
+<div class="status-right"><span class="pill pill-green"><span class="dot dot-green"></span> 24/7 ACTIVĂ</span></div>
+</div>
+</div>
 
-with col_right:
-    # Grafic Inelar Alocare Active (stil LWIX dreapta sus)
-    fig_donut = go.Figure(go.Pie(
-        labels=["Acțiuni", "Crypto", "ETF-uri", "Aur/Argint"],
-        values=[82.3, 6.3, 6.3, 5.1],
-        hole=0.68,
-        marker=dict(colors=["#10b981", "#059669", "#34d399", "#064e3b"]),
-        textinfo="none"
-    ))
-    fig_donut.update_layout(
-        title=dict(text="Alocare Portofoliu", font=dict(size=14, color="#8ba39b")),
-        annotations=[dict(text="<b>82.3%</b><br>Acțiuni", x=0.5, y=0.5, font_size=14, font_color="#ffffff", showarrow=False)],
-        paper_bgcolor="#0d1613", plot_bgcolor="#0d1613",
-        margin=dict(l=15, r=15, t=40, b=15), height=260,
-        showlegend=True, legend=dict(font=dict(color="#8ba39b", size=11), orientation="h", y=-0.15)
-    )
-    st.plotly_chart(fig_donut, use_container_width=True, config={"displayModeBar": False})
+<div class="indices-panel">
+<div class="idx-col">
+<div class="idx-name">S&P 500</div>
+{sp}
+</div>
+<div class="idx-col">
+<div class="idx-name">NASDAQ</div>
+{nas}
+</div>
+<div class="idx-col">
+<div class="idx-name">INDICE VIX</div>
+{vix}
+</div>
+</div>
+</div>"""
 
-    # Caseta ta STATUS BURSE LIVE integrată în coloana din dreapta
-    widget_status_burse()
+    st.markdown(html_card, unsafe_allow_html=True)
+
+casuta_status_burse()
