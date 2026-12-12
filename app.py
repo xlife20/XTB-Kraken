@@ -155,15 +155,24 @@ def construieste_tabel_xtb_real(df_xtb):
 
     col_ticker = next((c for c in df_open.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), df_open.columns[1])
     col_inst = next((c for c in df_open.columns if "instrument" in str(c).lower()), col_ticker)
-    col_pret = next((c for c in df_open.columns if "open" in str(c).lower() and "price" in str(c).lower()), None)
-    if not col_pret:
-        col_pret = next((c for c in df_open.columns if "price" in str(c).lower() and "close" not in str(c).lower() and "market" not in str(c).lower()), "Open Price")
-    col_purch = next((c for c in df_open.columns if "purchase" in str(c).lower()), None)
+
+    cols_pret = [c for c in df_open.columns if "open" in str(c).lower() and "price" in str(c).lower()]
+    if not cols_pret:
+        cols_pret = [c for c in df_open.columns if "price" in str(c).lower() and "close" not in str(c).lower() and "market" not in str(c).lower()]
+    cols_purch = [c for c in df_open.columns if any(k in str(c).lower() for k in ["purchase", "open value", "valor"])]
 
     df_open["vol_num"] = pd.to_numeric(df_open["Volume"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
-    df_open["pret_num"] = pd.to_numeric(df_open[col_pret].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
-    if col_purch:
-        df_open["purch_num"] = pd.to_numeric(df_open[col_purch].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+    df_open["pret_num"] = 0.0
+    for cp in cols_pret:
+        s_p = pd.to_numeric(df_open[cp].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+        df_open["pret_num"] = df_open["pret_num"].where(df_open["pret_num"] > 0, s_p)
+
+    df_open["purch_num"] = 0.0
+    for cv in cols_purch:
+        s_v = pd.to_numeric(df_open[cv].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+        df_open["purch_num"] = df_open["purch_num"].where(df_open["purch_num"] > 0, s_v)
+    col_purch = "purch_num" if cols_purch else None
+
     df_open = df_open[df_open["vol_num"] > 0]
 
     for sim_xtb, grup in df_open.groupby(col_ticker, sort=False):
@@ -244,14 +253,19 @@ def actualizeaza_tabel_portofoliu():
     randuri = list()
     df_xtb, _ = github_get_csv("date_xtb.csv")
     if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
-        df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"]
-        col_ticker = "Ticker" if "Ticker" in df_open.columns else "Symbol"
-        col_purch = "Purchase Value" if "Purchase Value" in df_open.columns else None
+        df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"].copy()
+        col_ticker = next((c for c in df_open.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), "Ticker")
+        cols_purch = [c for c in df_open.columns if any(k in str(c).lower() for k in ["purchase", "open value", "valor"])]
         for _, row in df_open.iterrows():
             simbol = str(row.get(col_ticker, "")).strip()
             vol = pd.to_numeric(str(row.get("Volume", 0)).replace(",", "."), errors="coerce") or 0.0
             if vol > 0:
-                cost_eur = pd.to_numeric(str(row.get(col_purch, 0)).replace(",", "."), errors="coerce") or 0.0
+                cost_eur = 0.0
+                for cv in cols_purch:
+                    val_c = pd.to_numeric(str(row.get(cv, 0)).replace(",", "."), errors="coerce") or 0.0
+                    if val_c > 0:
+                        cost_eur = val_c
+                        break
                 randuri.append({
                     "Platforma": "XTB", "Cont": row.get("_cont", "XTB"), "Simbol": simbol,
                     "Cantitate": vol, "Cost_Investit_EUR": round(float(cost_eur), 2),
@@ -313,9 +327,14 @@ def get_sume_header():
 
     inv_xtb = 0.0
     if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
-        df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"]
-        if "Purchase Value" in df_open.columns:
-            inv_xtb = float(pd.to_numeric(df_open["Purchase Value"].astype(str).str.replace(",", "."), errors="coerce").fillna(0).sum())
+        df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"].copy()
+        cols_purch = [c for c in df_open.columns if any(k in str(c).lower() for k in ["purchase", "open value", "valor"])]
+        if cols_purch:
+            s_tot = pd.Series(0.0, index=df_open.index)
+            for cv in cols_purch:
+                s_v = pd.to_numeric(df_open[cv].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+                s_tot = s_tot.where(s_tot > 0, s_v)
+            inv_xtb = float(s_tot.sum())
 
     inv_krk = 0.0
     if not df_krk.empty and "type" in df_krk.columns and "amount" in df_krk.columns:
