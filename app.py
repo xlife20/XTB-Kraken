@@ -52,7 +52,7 @@ header[data-testid="stHeader"] {{ background:transparent; }}
 .box {{ background:#132238; border:1px solid #26436c; border-radius:6px; padding:4px 7px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
 .hdr {{ display:flex; justify-content:space-between; gap:6px; border-bottom:1px solid #1e3a5f; padding-bottom:2px; margin-bottom:2px; font-size:7px; color:#93c5fd; white-space:nowrap; }}
 .row {{ display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:7px; padding:1px 0; white-space:nowrap; }}
-.pill {{ padding:1px 4px; border-radius:99px; font-size:4px; line-height:1.1; }}
+.pill {{ padding:1px 1px; border-radius:99px; font-size:2px; line-height:1.1; }}
 .grn {{ background:#10b98129; color:#34d399; border:1px solid #34d39959; }}
 .red {{ background:#ef444429; color:#f87171; border:1px solid #f8717159; }}
 .yel {{ background:#f59e0b29; color:#fbbf24; border:1px solid #fbbf2459; }}
