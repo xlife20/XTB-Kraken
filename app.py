@@ -12,19 +12,19 @@ def get_indice(ticker, nume):
         pret, ieri = df["Close"].iloc[-1], df["Close"].iloc[-2]
         pct = (pret - ieri) / ieri * 100
         col, ic = ("#10b981", "▲") if pct >= 0 else ("#ef4444", "▼")
-        return f"<div class='idx'><div class='lbl'>{nume}</div><div class='val'>{pret:,.2f}</div><div class='pct' style='color:{col}'>{ic}{pct:+.2f}%</div></div>"
+        return f"<div class='idx'><div class='lbl'>{nume}</div><div class='val'>{pret:,.2f}</div><div class='pct' style='color:{col}'>{ic} {pct:+.2f}%</div></div>"
     except Exception:
         return f"<div class='idx'><div class='lbl'>{nume}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
 def get_status(acum_es, start_m, end_m):
     if acum_es.weekday() >= 5:
-        return "<span class='pill red'>● ÎNCHIS</span>"
+        return "<span class='st-red'>● ÎNCHIS</span>"
     m = acum_es.hour * 60 + acum_es.minute
     if m < start_m:
-        return "<span class='pill yel'>● AȘTEPT</span>"
+        return "<span class='st-yel'>● AȘTEPT</span>"
     if m <= end_m:
-        return "<span class='pill grn'>● DESCHIS</span>"
-    return "<span class='pill red'>● ÎNCHIS</span>"
+        return "<span class='st-grn'>● DESCHIS</span>"
+    return "<span class='st-red'>● ÎNCHIS</span>"
 
 @st.fragment(run_every=60)
 def casuta_status_burse():
@@ -44,27 +44,26 @@ def casuta_status_burse():
 .stApp {{ background:#0b111e; }}
 .block-container {{ padding:0.8rem !important; max-width:100% !important; }}
 header[data-testid="stHeader"] {{ background:transparent; }}
-.wrap {{ display:flex; align-items:stretch; gap:4px; width:fit-content; font-family:system-ui,sans-serif; font-weight:400; color:#f1f5f9; }}
-.idx {{ background:#132238; border:1px solid #26436c; border-radius:6px; padding:4px 6px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
-.lbl {{ font-size:7px; color:#93c5fd; line-height:1.2; }}
-.val {{ font-size:7px; line-height:1.2; margin:1px 0; }}
-.pct {{ font-size:7px; line-height:1.2; }}
-.box {{ background:#132238; border:1px solid #26436c; border-radius:6px; padding:3px 5px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
-.hdr {{ display:flex; justify-content:space-between; gap:5px; border-bottom:1px solid #1e3a5f; padding-bottom:1.5px; margin-bottom:1.5px; font-size:3.5px; color:#93c5fd; white-space:nowrap; }}
-.row {{ display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:3.5px; padding:0.5px 0; white-space:nowrap; }}
-.pill {{ padding:0.5px 3px; border-radius:99px; font-size:2px; line-height:1; }}
-.grn {{ background:#10b98129; color:#34d399; border:1px solid #34d39959; }}
-.red {{ background:#ef444429; color:#f87171; border:1px solid #f8717159; }}
-.yel {{ background:#f59e0b29; color:#fbbf24; border:1px solid #fbbf2459; }}
+.wrap {{ display:flex; align-items:stretch; gap:8px; width:fit-content; font-family:"Source Sans Pro", sans-serif; color:#f1f5f9; }}
+.idx {{ background:#132238; border:1px solid #26436c; border-radius:8px; padding:8px 12px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
+.lbl {{ font-size:12px; font-weight:600; color:#93c5fd; }}
+.val {{ font-size:16px; font-weight:700; margin:2px 0; }}
+.pct {{ font-size:13px; font-weight:600; }}
+.box {{ background:#132238; border:1px solid #26436c; border-radius:8px; padding:8px 14px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
+.hdr {{ display:flex; justify-content:space-between; gap:14px; border-bottom:1px solid #1e3a5f; padding-bottom:4px; margin-bottom:4px; font-size:13px; font-weight:600; color:#93c5fd; white-space:nowrap; }}
+.row {{ display:flex; justify-content:space-between; align-items:center; gap:16px; font-size:14px; font-weight:400; padding:2px 0; white-space:nowrap; }}
+.st-grn {{ color:#34d399; font-weight:600; }}
+.st-red {{ color:#f87171; font-weight:600; }}
+.st-yel {{ color:#fbbf24; font-weight:600; }}
 </style>
 
 <div class="wrap">
 {indici}
 <div class="box">
-<div class="hdr"><span>🏦 BURSE</span><span style="color:#cbd5e1">🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</span></div>
-<div class="row"><span>🇺🇸 Wall Street</span>{ws_html}</div>
-<div class="row"><span>🇪🇺 Europa / Madrid</span>{eu_html}</div>
-<div class="row"><span>₿ Crypto</span><span class="pill grn">● DESCHIS</span></div>
+<div class="hdr"><span>🏦 STATUS BURSE</span><span style="color:#cbd5e1">🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</span></div>
+<div class="row"><span>🇺🇸 Wall Street:</span>{ws_html}</div>
+<div class="row"><span>🇪🇺 Europa / Madrid:</span>{eu_html}</div>
+<div class="row"><span>₿ Piața Crypto:</span><span class="st-grn">● DESCHIS</span></div>
 </div>
 </div>""", unsafe_allow_html=True)
 
