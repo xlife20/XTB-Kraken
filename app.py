@@ -520,7 +520,8 @@ if st.session_state.arata_b1:
         if not df_tabel_xtb.empty:
             st.dataframe(df_tabel_xtb, use_container_width=True, hide_index=True)
         else:
-            st.info("Nu există poziții deschise în `date_xtb.csv`.")
+            st.warning(f"Tipuri găsite: {df_xtb_raw['_tip_raport'].unique().tolist() if '_tip_raport' in df_xtb_raw.columns else 'Lipsă'}")
+            st.dataframe(df_xtb_raw.head(5))
     else:
         st.info("Nu există încă date în `date_xtb.csv`.")
 
