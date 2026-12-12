@@ -115,29 +115,86 @@ def tabel_xtb(df):
         res = res.sort_values("_r", ascending=False).drop(columns=["_r"]).reset_index(drop=True)
     return res
 
+def tabel_kraken(df):
+    if df.empty or "type" not in df.columns: return pd.DataFrame()
+    if "txid" in df.columns: df = df.drop_duplicates(subset=["txid"], keep="last").copy()
+    df["amt"] = num(df["amount"]); df["fee_n"] = num(df["fee"]) if "fee" in df.columns else 0.0
+    df["mon"] = df["asset"].astype(str).str.upper().str.strip().str.replace(".F", "", regex=False).str.replace(".S", "", regex=False).replace({"XXBT": "BTC", "XBT": "BTC", "XETH": "ETH", "XXRP": "XRP", "ZEUR": "EUR"})
+    earn_map = {}
+    for _, r in df[df["type"].astype(str).str.lower().isin(["staking", "earn", "reward"])].iterrows():
+        if r["mon"] != "EUR" and r["amt"] > 0: earn_map[r["mon"]] = earn_map.get(r["mon"], 0.0) + float(r["amt"])
+    tr = df[df["type"].astype(str).str.lower() == "trade"].copy()
+    if "time" in tr.columns: tr = tr.sort_values("time")
+    stoc = {}
+    if not tr.empty and "refid" in tr.columns:
+        for _, g in tr.groupby("refid", sort=False):
+            eur_r, cry_r = g[g["mon"] == "EUR"], g[g["mon"] != "EUR"]
+            if not eur_r.empty and not cry_r.empty:
+                eur_net = float(eur_r["amt"].sum() - eur_r["fee_n"].sum())
+                for _, cr in cry_r.iterrows():
+                    m, cant = cr["mon"], float(cr["amt"])
+                    stoc.setdefault(m, {"cant": 0.0, "cost": 0.0})
+                    if cant > 0: stoc[m]["cant"] += cant; stoc[m]["cost"] += abs(eur_net)
+                    elif cant < 0 and stoc[m]["cant"] > 0:
+                        prop = min(1.0, abs(cant) / stoc[m]["cant"]); stoc[m]["cost"] *= (1.0 - prop); stoc[m]["cant"] = max(0.0, stoc[m]["cant"] + cant)
+    for m, ec in earn_map.items(): stoc.setdefault(m, {"cant": 0.0, "cost": 0.0}); stoc[m]["cant"] += ec
+    nmap = {"BTC": "Bitcoin EUR", "ETH": "Ethereum EUR", "SOL": "Solana EUR", "XRP": "XRP EUR", "ADA": "Cardano EUR", "DOT": "Polkadot EUR", "LINK": "Chainlink EUR"}
+    rows = []
+    for m, info in stoc.items():
+        cant = info["cant"]
+        if cant <= 0.00001: continue
+        tk = f"{m}-EUR"; dl = info_live(tk) or {"nume": nmap.get(m, f"{m} EUR"), "p": 0.0, "rsi": None, "sma": ""}
+        pcur, cinv = dl["p"], info["cost"]; ccump = max(0.0, cant - earn_map.get(m, 0.0))
+        pmed = (cinv / ccump) if ccump > 0 else 0.0
+        vpia = cant * pcur
+        prof = vpia - cinv
+        rows.append({
+            "Tiker": tk, "Monedă / Activ": nmap.get(m, f"{m} EUR"), "Cantit.": round(cant, 6),
+            "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"],
+            "Preț mediu": round(pmed, 4 if pmed < 5 else 2), "Preț curent": round(pcur, 4 if pcur < 5 else 2),
+            "Valoare investită": round(cinv, 2), "Valoare piață": round(vpia, 2),
+            "Recomp. Earn": round(earn_map.get(m, 0.0), 4), "Profit / Pierdere": round(prof, 2),
+            "Rand. %": f"{(prof/cinv*100):+.2f}%" if cinv > 0 else "+0.00%", "_r": vpia
+        })
+    res = pd.DataFrame(rows)
+    if not res.empty:
+        tot = res["_r"].sum()
+        res["Pond. %"] = res["_r"].apply(lambda x: f"+{(x/tot*100):.2f}%" if tot > 0 else "+0.00%")
+        res = res.sort_values("_r", ascending=False).drop(columns=["_r"]).reset_index(drop=True)
+    return res
+
 @st.cache_data(ttl=60)
 def idx_html(tk, nm):
     try:
-        c = yf.Ticker(tk).history(period="5d")["Close"]; p = (c.iloc[-1] - c.iloc[-2]) / c.iloc[-2] * 100
+        c = yf.Ticker(tk).history(period="5d")["Close"]
+        p = (c.iloc[-1] - c.iloc[-2]) / c.iloc[-2] * 100
         return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>{c.iloc[-1]:,.2f}</div><div class='pct' style='color:{'#10b981' if p>=0 else '#ef4444'}'>{'▲' if p>=0 else '▼'} {p:+.2f}%</div></div>"
-    except Exception: return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
+    except Exception:
+        return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
 @st.fragment(run_every=60)
 def header_live():
     es, us = datetime.now(ZoneInfo("Europe/Madrid")), datetime.now(ZoneInfo("America/New_York"))
     st_f = lambda a, b: "<span class='st-red'>● ÎNCHIS</span>" if es.weekday() >= 5 else ("<span class='st-yel'>● AȘTEPT</span>" if es.hour*60+es.minute < a else ("<span class='st-grn'>● DESCHIS</span>" if es.hour*60+es.minute <= b else "<span class='st-red'>● ÎNCHIS</span>"))
-    dx, _ = gh_get("date_xtb.csv"); dx = curata_xtb(dx); dk, _ = gh_get("date_kraken.csv")
-    if not dk.empty and "txid" in dk.columns: dk = dk.drop_duplicates(subset=["txid"], keep="last")
-    dep = (num(dx[(dx["_tip_raport"]=="XTB Cash") & (dx["Type"].astype(str).str.lower().str.contains("deposit"))]["Amount"]).clip(lower=0).sum() if not dx.empty and "_tip_raport" in dx.columns else 0.0) + (num(dk[(dk["type"].astype(str).str.lower()=="deposit") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).clip(lower=0).sum() if not dk.empty else 0.0)
-    op = get_open_xtb(dx); fx = curs_live(); inv_x = 0.0
+    dx, _ = gh_get("date_xtb.csv")
+    dx = curata_xtb(dx)
+    dk, _ = gh_get("date_kraken.csv")
+    if not dk.empty and "txid" in dk.columns:
+        dk = dk.drop_duplicates(subset=["txid"], keep="last")
+    dep = (num(dx[(dx["_tip_raport"] == "XTB Cash") & (dx["Type"].astype(str).str.lower().str.contains("deposit"))]["Amount"]).clip(lower=0).sum() if not dx.empty and "_tip_raport" in dx.columns else 0.0) + (num(dk[(dk["type"].astype(str).str.lower() == "deposit") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).clip(lower=0).sum() if not dk.empty else 0.0)
+    op = get_open_xtb(dx)
+    fx = curs_live()
+    inv_x = 0.0
     if not op.empty:
-        if op["pu"].sum() > 0: inv_x = float(op["pu"].sum())
+        if op["pu"].sum() > 0:
+            inv_x = float(op["pu"].sum())
         else:
             c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
             for _, r in op.iterrows():
-                s = str(r[c_tk]).upper(); mon = "GBP" if s.endswith(".UK") else ("USD" if s.endswith(".US") else "EUR")
+                s = str(r[c_tk]).upper()
+                mon = "GBP" if s.endswith(".UK") else ("USD" if s.endswith(".US") else "EUR")
                 inv_x += float(r["v"] * r["pr"]) * fx.get(mon, 1.0)
-    inv_k = max(0.0, float(-num(dk[(dk["type"].astype(str).str.lower()=="trade") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
+    inv_k = max(0.0, float(-num(dk[(dk["type"].astype(str).str.lower() == "trade") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
     box = lambda t, v: f"<div class='idx'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>XTB + Kraken</div><div class='val' style='color:#34d399;font-weight:900;font-size:7px;margin:0;'>{v:,.2f} €</div></div>"
     css = (
         "<style>.stApp{background:#0b111e;color:#f1f5f9;}.block-container{padding:0.6rem 1rem!important;max-width:100%!important;}"
@@ -205,7 +262,7 @@ def importa(fisiere):
     return ok_all, msgs
 
 header_live()
-for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False)]:
+for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False)]:
     st.session_state.setdefault(k, v)
 if st.session_state.err:
     st.markdown("<style>div.stButton>button:first-child{background:#7f1d1d!important;color:#fca5a5!important;border-color:#ef4444!important;}</style>", unsafe_allow_html=True)
@@ -236,8 +293,16 @@ if st.session_state.b1:
     dx, _ = gh_get("date_xtb.csv")
     if not dx.empty:
         st.dataframe(tabel_xtb(dx), use_container_width=True, hide_index=True)
+
 st.markdown(HR, unsafe_allow_html=True)
-st.button("b2")
+if st.button("b2"):
+    st.session_state.b2 = not st.session_state.b2
+    st.rerun()
+if st.session_state.b2:
+    dk, _ = gh_get("date_kraken.csv")
+    if not dk.empty:
+        st.dataframe(tabel_kraken(dk), use_container_width=True, hide_index=True)
+
 st.markdown(HR, unsafe_allow_html=True)
 st.button("b3")
 st.markdown(HR, unsafe_allow_html=True)
