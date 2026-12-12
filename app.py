@@ -53,13 +53,12 @@ def curs_live():
 def curs_ist(mon, dt_str):
     mon = mon.upper().strip()
     if mon == "EUR": return 1.0
-    fac, cod = (0.01, "GBP") if mon == "GBX" else (1.0, mon)
     try:
         dt = pd.to_datetime(dt_str)
-        d = yf.Ticker(f"EUR{cod}=X").history(start=(dt - pd.Timedelta(days=4)).strftime("%Y-%m-%d"), end=(dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d"))["Close"]
-        if not d.empty and float(d.iloc[-1]) > 0: return fac / float(d.iloc[-1])
+        d = yf.Ticker(f"EUR{mon}=X").history(start=(dt - pd.Timedelta(days=4)).strftime("%Y-%m-%d"), end=(dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d"))["Close"]
+        if not d.empty and float(d.iloc[-1]) > 0: return 1.0 / float(d.iloc[-1])
     except Exception: pass
-    return {"USD": 0.92, "GBP": 1.17, "GBX": 0.0117, "CHF": 1.06, "PLN": 0.23}.get(mon, 1.0)
+    return {"USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}.get(mon, 1.0)
 
 def yf_sym(s):
     s = str(s).strip().upper()
@@ -77,7 +76,7 @@ def info_live(sym):
         rsi = round(float((100 - 100 / (1 + rs)).iloc[-1]), 1) if len(cl) >= 15 else None
         sma = f"{((p - float(cl.rolling(200).mean().iloc[-1])) / float(cl.rolling(200).mean().iloc[-1]) * 100):+.2f}%" if len(cl) >= 200 else ""
         inf = tk.info or {}; mon = str(inf.get("currency") or "EUR"); div = float(inf.get("dividendRate") or 0.0)
-        if mon == "GBp": p /= 100.0; div /= 100.0; mon = "GBP"
+        if mon == "GBp": p /= 100.0; mon = "GBP"
         return {"nume": inf.get("longName") or inf.get("shortName") or sym, "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"), "mon": mon.upper(), "p": p, "rsi": rsi, "sma": sma, "div": div}
     except Exception: return None
 
@@ -103,14 +102,11 @@ def tabel_xtb(df):
     fx, rows = curs_live(), []
     for sym, g in op.groupby(c_tk, sort=False):
         s_str = str(sym).strip(); yfs = yf_sym(s_str); act = float(g["v"].sum()); pm = float((g["v"] * g["pr"]).sum() / act)
-        dl = info_live(yfs) or {"nume": yfs, "sec": "Acțiuni", "mon": "USD" if s_str.upper().endswith(".US") else "EUR", "p": pm, "rsi": None, "sma": "", "div": 0.0}
+        dl = info_live(yfs) or {"nume": yfs, "sec": "Acțiuni", "mon": "GBP" if s_str.upper().endswith(".UK") else ("USD" if s_str.upper().endswith(".US") else "EUR"), "p": pm, "rsi": None, "sma": "", "div": 0.0}
         if s_str.upper().endswith(".UK") and dl["mon"] == "GBP" and pm > dl["p"] * 20: pm /= 100.0
         raw_in = str(g[c_in].dropna().iloc[0]).strip() if (c_in and not g[c_in].dropna().empty) else ""
         comp = raw_in if (raw_in and raw_in.lower() != "nan") else dl["nume"]
-        if g["pu"].sum() > 0: inv = float(g["pu"].sum())
-        else:
-            mon_i = "GBX" if (s_str.upper().endswith(".UK") and dl["mon"] == "GBP") else dl["mon"]
-            inv = sum(float(r["v"] * r["pr"]) * curs_ist(mon_i, next((r[cd] for cd in dts if pd.notna(r[cd])), datetime.now())) for _, r in g.iterrows())
+        inv = float(g["pu"].sum()) if g["pu"].sum() > 0 else sum(float(r["v"] * r["pr"]) * curs_ist(dl["mon"], next((r[cd] for cd in dts if pd.notna(r[cd])), datetime.now())) for _, r in g.iterrows())
         pia = act * dl["p"] * fx.get(dl["mon"], 1.0); dv = max(0.0, divs.get(s_str.upper(), 0.0)); d_an = act * dl["div"] * fx.get(dl["mon"], 1.0); prof = pia - inv + dv
         rows.append({"Tiker": yfs, "Companie": comp, "Sector": dl["sec"], "Acțiuni": round(act, 4), "Preț mediu": round(pm, 4 if pm < 5 else 2), "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"], "Preț curent": round(dl["p"], 4 if dl["p"] < 5 else 2), "Mon.": dl["mon"], "Valoare investită": round(inv, 2), "Valoare piață": round(pia, 2), "Divid.": round(dv, 2), "Divid. / an (Est.)": round(d_an, 2), "Div. %": f"{(dl['div']/dl['p']*100):.2f}%" if dl["p"] and dl["div"] else "", "YoC %": f"{(dl['div']/pm*100):.2f}%" if pm and dl["div"] else "", "Profit / Pierdere": round(prof, 2), "Rand. %": f"{(prof/inv*100):+.2f}%" if inv else "+0.00%", "_r": pia})
     res = pd.DataFrame(rows)
@@ -139,9 +135,9 @@ def header_live():
         else:
             c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
             for _, r in op.iterrows():
-                s = str(r[c_tk]).upper(); mon = "GBX" if s.endswith(".UK") else ("USD" if s.endswith(".US") else "EUR")
-                inv_x += float(r["v"] * r["pr"]) * (0.01 * fx["GBP"] if mon == "GBX" else fx.get(mon, 1.0))
-    inv_k = max(0.0, float(-num(dk[(dk["type"].astype(str).str.lower() == "trade") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
+                s = str(r[c_tk]).upper(); mon = "GBP" if s.endswith(".UK") else ("USD" if s.endswith(".US") else "EUR")
+                inv_x += float(r["v"] * r["pr"]) * fx.get(mon, 1.0)
+    inv_k = max(0.0, float(-num(dk[(dk["type"].astype(str).str.lower()=="trade") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
     box = lambda t, v: f"<div class='idx'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>XTB + Kraken</div><div class='val' style='color:#34d399;font-weight:900;font-size:7px;margin:0;'>{v:,.2f} €</div></div>"
     css = (
         "<style>.stApp{background:#0b111e;color:#f1f5f9;}.block-container{padding:0.6rem 1rem!important;max-width:100%!important;}"
