@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 import yfinance as yf
 
-st.set_page_config(page_title="Comparație 10 Fonturi", page_icon="🔤", layout="wide")
+st.set_page_config(page_title="Comparație 10 Fonturi (50%)", page_icon="🔤", layout="wide")
 
 @st.cache_data(ttl=60)
 def get_indice(ticker, nume):
@@ -52,23 +52,22 @@ def afiseaza_modele():
         ("MODEL 10 — Oswald (Condensat / Îngust)", '"Oswald", sans-serif'),
     ]
 
-    # Încărcăm fonturile Google Fonts ca să se vadă exact pe orice dispozitiv
     st.markdown("""
     <link href="https://googleapis.com" rel="stylesheet">
     <style>
     .stApp { background:#0b111e; }
-    .block-container { padding:0.8rem 1.2rem !important; max-width:100% !important; }
+    .block-container { padding:0.6rem 1rem !important; max-width:100% !important; }
     header[data-testid="stHeader"] { background:transparent; }
-    .model-block { margin-bottom:12px; }
-    .model-tag { font-size:11px; font-weight:700; color:#64748b; margin-bottom:4px; font-family:system-ui,sans-serif; }
-    .wrap { display:flex; align-items:stretch; gap:5px; width:fit-content; color:#f1f5f9; }
-    .idx { background:#132238; border:1px solid #26436c; border-radius:6px; padding:5px 8px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }
-    .lbl { font-size:8.5px; font-weight:600; color:#93c5fd; line-height:1.15; }
-    .val { font-size:11px; font-weight:700; margin:1.5px 0; line-height:1.15; }
-    .pct { font-size:9px; font-weight:600; line-height:1.15; }
-    .box { background:#132238; border:1px solid #26436c; border-radius:6px; padding:5px 9px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }
-    .hdr { display:flex; justify-content:space-between; gap:10px; border-bottom:1px solid #1e3a5f; padding-bottom:2px; margin-bottom:2px; font-size:9px; font-weight:600; color:#93c5fd; white-space:nowrap; line-height:1.15; }
-    .row { display:flex; justify-content:space-between; align-items:center; gap:11px; font-size:9.5px; font-weight:400; padding:1px 0; white-space:nowrap; line-height:1.15; }
+    .model-block { margin-bottom:7px; }
+    .model-tag { font-size:6px; font-weight:700; color:#64748b; margin-bottom:2px; font-family:system-ui,sans-serif; }
+    .wrap { display:flex; align-items:stretch; gap:3px; width:fit-content; color:#f1f5f9; }
+    .idx { background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }
+    .lbl { font-size:4.25px; font-weight:600; color:#93c5fd; line-height:1.1; }
+    .val { font-size:5.5px; font-weight:700; margin:1px 0; line-height:1.1; }
+    .pct { font-size:4.5px; font-weight:600; line-height:1.1; }
+    .box { background:#132238; border:1px solid #26436c; border-radius:4px; padding:3px 5px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }
+    .hdr { display:flex; justify-content:space-between; gap:5px; border-bottom:1px solid #1e3a5f; padding-bottom:1px; margin-bottom:1px; font-size:4.5px; font-weight:600; color:#93c5fd; white-space:nowrap; line-height:1.1; }
+    .row { display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:4.75px; font-weight:400; padding:0.5px 0; white-space:nowrap; line-height:1.1; }
     .st-grn { color:#34d399; font-weight:600; }
     .st-red { color:#f87171; font-weight:600; }
     .st-yel { color:#fbbf24; font-weight:600; }
