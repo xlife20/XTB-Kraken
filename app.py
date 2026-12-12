@@ -12,7 +12,6 @@ import yfinance as yf
 
 st.set_page_config(page_title="XTB & Kraken Live", page_icon="🏦", layout="wide")
 
-
 # --- 1. SINCRONIZARE GITHUB ---
 def github_get_csv(filepath):
     token = st.secrets.get("GITHUB_TOKEN", "")
@@ -21,17 +20,13 @@ def github_get_csv(filepath):
         return pd.DataFrame(), None
     domeniu = ".".join(["api", "github", "com"])
     url = f"https://{domeniu}/repos/{repo}/contents/{filepath}"
-    headers = {
-        "Authorization": f"token {token}",
-        "Accept": "application/vnd.github.v3+json",
-    }
+    headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get(url, headers=headers)
     if r.status_code == 200:
         data = r.json()
         content = base64.b64decode(data["content"]).decode("utf-8")
         return pd.read_csv(io.StringIO(content)), data["sha"]
     return pd.DataFrame(), None
-
 
 def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
     token = st.secrets.get("GITHUB_TOKEN", "")
@@ -40,25 +35,15 @@ def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
         return False, "Lipsește GITHUB_TOKEN în Streamlit Secrets!"
     domeniu = ".".join(["api", "github", "com"])
     url = f"https://{domeniu}/repos/{repo}/contents/{filepath}"
-    headers = {
-        "Authorization": f"token {token}",
-        "Accept": "application/vnd.github.v3+json",
-    }
+    headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
     csv_bytes = df.to_csv(index=False).encode("utf-8")
-    payload = {
-        "message": msg,
-        "content": base64.b64encode(csv_bytes).decode("utf-8"),
-    }
+    payload = {"message": msg, "content": base64.b64encode(csv_bytes).decode("utf-8")}
     if sha:
         payload["sha"] = sha
     r = requests.put(url, json=payload, headers=headers)
     if r.status_code in (200, 201):
         return True, ""
-    return (
-        False,
-        f"Eroare GitHub ({r.status_code}): {r.json().get('message', 'Necunoscută')}",
-    )
-
+    return False, f"Eroare GitHub ({r.status_code}): {r.json().get('message', 'Necunoscută')}"
 
 # --- 2. CALCUL DEPUNERI TOTALE (XTB + KRAKEN) ---
 @st.cache_data(ttl=120)
@@ -66,45 +51,25 @@ def calculeaza_total_depuneri():
     total_xtb = 0.0
     total_kraken = 0.0
 
-    # 1. Depuneri din date_xtb.csv (XTB Cash -> Type == 'deposit')
     df_xtb, _ = github_get_csv("date_xtb.csv")
     if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
         df_cash = df_xtb[df_xtb["_tip_raport"] == "XTB Cash"]
-        if (
-            not df_cash.empty
-            and "Type" in df_cash.columns
-            and "Amount" in df_cash.columns
-        ):
-            dep_xtb = df_cash[
-                df_cash["Type"].astype(str).str.lower().str.contains("deposit")
-            ]
-            sume_xtb = pd.to_numeric(
-                dep_xtb["Amount"].astype(str).str.replace(",", "."),
-                errors="coerce",
-            ).fillna(0)
+        if not df_cash.empty and "Type" in df_cash.columns and "Amount" in df_cash.columns:
+            dep_xtb = df_cash[df_cash["Type"].astype(str).str.lower().str.contains("deposit")]
+            sume_xtb = pd.to_numeric(dep_xtb["Amount"].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
             total_xtb = float(sume_xtb[sume_xtb > 0].sum())
 
-    # 2. Depuneri din date_kraken.csv (type == 'deposit' si asset in EUR)
     df_krk, _ = github_get_csv("date_kraken.csv")
-    if (
-        not df_krk.empty
-        and "type" in df_krk.columns
-        and "amount" in df_krk.columns
-    ):
+    if not df_krk.empty and "type" in df_krk.columns and "amount" in df_krk.columns:
         dep_krk = df_krk[df_krk["type"].astype(str).str.lower() == "deposit"]
         if "asset" in dep_krk.columns:
-            dep_krk = dep_krk[
-                dep_krk["asset"].astype(str).str.upper().str.contains("EUR")
-            ]
-        sume_krk = pd.to_numeric(
-            dep_krk["amount"].astype(str).str.replace(",", "."), errors="coerce"
-        ).fillna(0)
+            dep_krk = dep_krk[dep_krk["asset"].astype(str).str.upper().str.contains("EUR")]
+        sume_krk = pd.to_numeric(dep_krk["amount"].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
         total_kraken = float(sume_krk[sume_krk > 0].sum())
 
     return total_xtb + total_kraken
 
-
-# --- 3. BANDA STATUS BURSE + CASUTA DEPOSIT XTB ---
+# --- 3. BANDA STATUS BURSE + CASUTA DEPOZIT ---
 @st.cache_data(ttl=60)
 def get_indice(ticker, nume):
     try:
@@ -116,7 +81,6 @@ def get_indice(ticker, nume):
     except Exception:
         return f"<div class='idx'><div class='lbl'>{nume}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
-
 def get_status(acum_es, start_m, end_m):
     if acum_es.weekday() >= 5:
         return "<span class='st-red'>● ÎNCHIS</span>"
@@ -126,7 +90,6 @@ def get_status(acum_es, start_m, end_m):
     if m <= end_m:
         return "<span class='st-grn'>● DESCHIS</span>"
     return "<span class='st-red'>● ÎNCHIS</span>"
-
 
 @st.fragment(run_every=60)
 def casuta_status_burse():
@@ -143,9 +106,9 @@ def casuta_status_burse():
     total_depus = calculeaza_total_depuneri()
     casuta_deposit = (
         f"<div class='idx'>"
-        f"<div class='lbl'>Deposit XTB</div>"
-        f"<div class='val' style='color:#34d399;'>{total_depus:,.2f} €</div>"
-        f"<div class='pct' style='color:#94a3b8;'>XTB + Kraken</div>"
+        f"<div class='lbl'>Depozit</div>"
+        f"<div class='pct' style='color:#94a3b8; margin:0.5px 0;'>XTB + Kraken</div>"
+        f"<div class='val' style='color:#34d399; font-weight:900; font-size:7px; margin:0;'>{total_depus:,.2f} €</div>"
         f"</div>"
     )
 
@@ -183,17 +146,9 @@ def casuta_status_burse():
     )
     st.markdown(css + html, unsafe_allow_html=True)
 
-
 # --- 4. PARSARE INTELIGENTĂ PE BAZA STRUCTURII REALE XTB & KRAKEN ---
 def curata_tabel_xtb(df):
-    df = df.loc[
-        :,
-        [
-            c
-            for c in df.columns
-            if pd.notna(c) and not str(c).startswith("Unnamed")
-        ],
-    ]
+    df = df.loc[:, [c for c in df.columns if pd.notna(c) and not str(c).startswith("Unnamed")]]
     df = df.dropna(how="all").reset_index(drop=True)
     if df.empty:
         return df
@@ -201,7 +156,6 @@ def curata_tabel_xtb(df):
     df = df[~df[prima_col].astype(str).str.lower().str.contains("total", na=False)]
     df = df[df[prima_col].notna()].reset_index(drop=True)
     return df
-
 
 def citeste_tabel(nume_fisier, continut_bytes):
     ext = nume_fisier.lower().split(".")[-1]
@@ -217,28 +171,9 @@ def citeste_tabel(nume_fisier, continut_bytes):
         excel = pd.ExcelFile(io.BytesIO(continut_bytes))
         rezultate = list()
         cuvinte_cheie = [
-            "position",
-            "symbol",
-            "open price",
-            "close price",
-            "profit",
-            "volume",
-            "type",
-            "time",
-            "id",
-            "comment",
-            "amount",
-            "posición",
-            "símbolo",
-            "precio",
-            "beneficio",
-            "importe",
-            "txid",
-            "refid",
-            "aclass",
-            "asset",
-            "wallet",
-            "fee",
+            "position", "symbol", "open price", "close price", "profit", "volume", "type", "time",
+            "id", "comment", "amount", "posición", "símbolo", "precio", "beneficio", "importe",
+            "txid", "refid", "aclass", "asset", "wallet", "fee"
         ]
         for sheet in excel.sheet_names:
             df = excel.parse(sheet)
@@ -246,7 +181,7 @@ def citeste_tabel(nume_fisier, continut_bytes):
                 row_vals = [str(x).lower().strip() for x in df.iloc[i].values]
                 if sum(1 for k in cuvinte_cheie if k in row_vals) >= 3:
                     df.columns = df.iloc[i]
-                    df = curata_tabel_xtb(df.iloc[i + 1 :])
+                    df = curata_tabel_xtb(df.iloc[i + 1:])
                     if not df.empty:
                         rezultate.append((f"{nume_fisier} [{sheet}]", sheet, df))
                     break
@@ -254,7 +189,6 @@ def citeste_tabel(nume_fisier, continut_bytes):
     elif ext == "xml":
         return [(nume_fisier, "AUTO", pd.read_xml(io.BytesIO(continut_bytes)))]
     return list()
-
 
 def identifica_destinatie(df, sheet_name):
     cols = [str(c).lower().strip() for c in df.columns]
@@ -271,7 +205,6 @@ def identifica_destinatie(df, sheet_name):
 
     return "NECUNOSCUT", ""
 
-
 def genereaza_amprenta(df, sursa_extra=""):
     df_tmp = df.copy()
     df_tmp.columns = [f"col_{i}_{str(c)}" for i, c in enumerate(df_tmp.columns)]
@@ -283,7 +216,6 @@ def genereaza_amprenta(df, sursa_extra=""):
             axis=1,
         )
     )
-
 
 def proceseaza_fisiere(fisiere_incarcate):
     extrase = list()
@@ -353,7 +285,6 @@ def proceseaza_fisiere(fisiere_incarcate):
 
     return (not are_eroare), mesaje
 
-
 # --- 5. AFIȘARE INTERFAȚĂ & BUTON IMPORT MANUAL ---
 casuta_status_burse()
 
@@ -410,7 +341,6 @@ if st.session_state.arata_import:
                     st.session_state.eroare_import = True
                     st.session_state.arata_import = True
                 st.rerun()
-
 
 # --- 6. CELE 3 BUTOANE (b1, b2, b3) CU LINII ALBE (NEATINSE) ---
 linie_alba = "<hr style='border: none; border-top: 2px solid #ffffff; margin: 12px 0;'>"
