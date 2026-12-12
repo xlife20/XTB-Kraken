@@ -45,7 +45,15 @@ def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
         return True, ""
     return False, f"Eroare GitHub ({r.status_code}): {r.json().get('message', 'Necunoscută')}"
 
-# --- 2. CALCUL DEPUNERI TOTALE (XTB + KRAKEN) ---
+# --- 2. CALCUL DEPOZIT & INVESTIT (XTB + KRAKEN) ---
+@st.cache_data(ttl=300)
+def get_curs_eurusd():
+    try:
+        df = yf.Ticker("EURUSD=X").history(period="2d")
+        return float(df["Close"].iloc[-1])
+    except Exception:
+        return 1.08
+
 @st.cache_data(ttl=120)
 def calculeaza_total_depuneri():
     total_xtb = 0.0
@@ -69,7 +77,36 @@ def calculeaza_total_depuneri():
 
     return total_xtb + total_kraken
 
-# --- 3. BANDA STATUS BURSE + CASUTA DEPOZIT ---
+@st.cache_data(ttl=120)
+def calculeaza_total_investit():
+    investit_xtb = 0.0
+    investit_kraken = 0.0
+    curs_usd = get_curs_eurusd()
+
+    df_xtb, _ = github_get_csv("date_xtb.csv")
+    if not df_xtb.empty and "_tip_raport" in df_xtb.columns:
+        df_open = df_xtb[df_xtb["_tip_raport"] == "XTB Open"]
+        if not df_open.empty and "Volume" in df_open.columns and "Open price" in df_open.columns:
+            for _, row in df_open.iterrows():
+                vol = pd.to_numeric(str(row["Volume"]).replace(",", "."), errors="coerce") or 0.0
+                pret = pd.to_numeric(str(row["Open price"]).replace(",", "."), errors="coerce") or 0.0
+                val = vol * pret
+                simbol = str(row.get("Symbol", "")).upper()
+                if simbol.endswith(".US"):
+                    val = val / curs_usd
+                investit_xtb += val
+
+    df_krk, _ = github_get_csv("date_kraken.csv")
+    if not df_krk.empty and "type" in df_krk.columns and "amount" in df_krk.columns:
+        tranzactii = df_krk[df_krk["type"].astype(str).str.lower() == "trade"]
+        if "asset" in tranzactii.columns:
+            tranzactii = tranzactii[tranzactii["asset"].astype(str).str.upper().str.contains("EUR")]
+        sume = pd.to_numeric(tranzactii["amount"].astype(str).str.replace(",", "."), errors="coerce").fillna(0)
+        investit_kraken = float(abs(sume[sume < 0].sum()))
+
+    return investit_xtb + investit_kraken
+
+# --- 3. BANDA STATUS BURSE + DEPOZIT + INVESTIT ---
 @st.cache_data(ttl=60)
 def get_indice(ticker, nume):
     try:
@@ -112,6 +149,15 @@ def casuta_status_burse():
         f"</div>"
     )
 
+    total_investit = calculeaza_total_investit()
+    casuta_investit = (
+        f"<div class='idx'>"
+        f"<div class='lbl'>Investit</div>"
+        f"<div class='pct' style='color:#94a3b8; margin:0.5px 0;'>XTB + Kraken</div>"
+        f"<div class='val' style='color:#34d399; font-weight:900; font-size:7px; margin:0;'>{total_investit:,.2f} €</div>"
+        f"</div>"
+    )
+
     css = (
         "<style>"
         ".stApp { background:#0b111e; color:#f1f5f9; }"
@@ -142,6 +188,7 @@ def casuta_status_burse():
         f"<div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div>"
         f"</div>"
         f"{casuta_deposit}"
+        f"{casuta_investit}"
         f"</div>"
     )
     st.markdown(css + html, unsafe_allow_html=True)
