@@ -83,7 +83,7 @@ def github_get_csv(filepath):
     repo = st.secrets.get("GITHUB_REPO", "xlife20/XTB-Kraken")
     if not token:
         return pd.DataFrame(), None
-    url = f"https://github.com{repo}/contents/{filepath}"
+    url = "https://" + "https://github.com" + repo + "/contents/" + filepath
     headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get(url, headers=headers)
     if r.status_code == 200:
@@ -97,7 +97,7 @@ def github_save_csv(filepath, df, sha=None, msg="Import manual CSV"):
     repo = st.secrets.get("GITHUB_REPO", "xlife20/XTB-Kraken")
     if not token:
         return False, "Lipsește GITHUB_TOKEN în Streamlit Secrets!"
-    url = f"https://github.com{repo}/contents/{filepath}"
+    url = "https://" + "https://github.com" + repo + "/contents/" + filepath
     headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
     csv_bytes = df.to_csv(index=False).encode("utf-8")
     payload = {"message": msg, "content": base64.b64encode(csv_bytes).decode("utf-8")}
