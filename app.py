@@ -44,14 +44,14 @@ def casuta_status_burse():
 .stApp {{ background:#0b111e; }}
 .block-container {{ padding:0.8rem !important; max-width:100% !important; }}
 header[data-testid="stHeader"] {{ background:transparent; }}
-.wrap {{ display:flex; align-items:stretch; gap:8px; width:fit-content; font-family:"Source Sans Pro", sans-serif; color:#f1f5f9; }}
-.idx {{ background:#132238; border:1px solid #26436c; border-radius:8px; padding:8px 12px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
-.lbl {{ font-size:12px; font-weight:600; color:#93c5fd; }}
-.val {{ font-size:16px; font-weight:700; margin:2px 0; }}
-.pct {{ font-size:13px; font-weight:600; }}
-.box {{ background:#132238; border:1px solid #26436c; border-radius:8px; padding:8px 14px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
-.hdr {{ display:flex; justify-content:space-between; gap:14px; border-bottom:1px solid #1e3a5f; padding-bottom:4px; margin-bottom:4px; font-size:13px; font-weight:600; color:#93c5fd; white-space:nowrap; }}
-.row {{ display:flex; justify-content:space-between; align-items:center; gap:16px; font-size:14px; font-weight:400; padding:2px 0; white-space:nowrap; }}
+.wrap {{ display:flex; align-items:stretch; gap:6px; width:fit-content; font-family:"Source Sans Pro", sans-serif; color:#f1f5f9; }}
+.idx {{ background:#132238; border:1px solid #26436c; border-radius:7px; padding:6px 10px; width:fit-content; text-align:center; display:flex; flex-direction:column; justify-content:center; white-space:nowrap; }}
+.lbl {{ font-size:9.5px; font-weight:600; color:#93c5fd; }}
+.val {{ font-size:13px; font-weight:700; margin:1.5px 0; }}
+.pct {{ font-size:10.5px; font-weight:600; }}
+.box {{ background:#132238; border:1px solid #26436c; border-radius:7px; padding:6px 11px; width:fit-content; display:flex; flex-direction:column; justify-content:space-between; }}
+.hdr {{ display:flex; justify-content:space-between; gap:11px; border-bottom:1px solid #1e3a5f; padding-bottom:3px; margin-bottom:3px; font-size:10.5px; font-weight:600; color:#93c5fd; white-space:nowrap; }}
+.row {{ display:flex; justify-content:space-between; align-items:center; gap:13px; font-size:11px; font-weight:400; padding:1.5px 0; white-space:nowrap; }}
 .st-grn {{ color:#34d399; font-weight:600; }}
 .st-red {{ color:#f87171; font-weight:600; }}
 .st-yel {{ color:#fbbf24; font-weight:600; }}
