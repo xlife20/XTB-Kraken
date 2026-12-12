@@ -143,7 +143,16 @@ def detecteaza_platforma(df):
     return "NECUNOSCUT"
 
 def genereaza_amprenta(df):
-    return df.astype(str).agg("|".join, axis=1).apply(lambda x: hashlib.md5(x.encode()).hexdigest())
+    df.columns = [f"col_{i}_{str(c)}" for i, c in enumerate(df.columns)]
+    return (
+        df.fillna("")
+        .astype(str)
+        .apply(
+            lambda r: hashlib.md5("|".join(r.values).encode("utf-8")).hexdigest(),
+            axis=1,
+        )
+    )
+
 
 def proceseaza_fisiere(fisiere_incarcate):
     extrase = []
