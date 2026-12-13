@@ -138,7 +138,7 @@ def tbl_div(df):
     if df.empty or "_tip_raport" not in df.columns: return pd.DataFrame(), pd.DataFrame()
     cx = df[(df["_tip_raport"] == "XTB Cash") & (df["Type"].astype(str).str.lower().str.contains("divident|dividend|withholding"))].copy()
     if cx.empty: return pd.DataFrame(), pd.DataFrame()
-    c_dt = next((c for c in cx.columns if "time" in str(c).lower() or "date" in str(c).lower()), None)
+    c_dt = next((c for c in cx.columns if any(w in str(c).lower() for w in ["time", "date", "data"]) and cx[c].notna().any()), None)
     op = open_xtb(df)
     nmap = {}
     if not op.empty:
@@ -155,28 +155,26 @@ def tbl_div(df):
         yfs = yf_sym(tk) if tk else ""
         amt = float(pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
         dt_s = str(r[c_dt]).strip() if (c_dt and pd.notna(r[c_dt])) else ""
+        if dt_s.lower() == "nan": dt_s = ""
         if tk not in nmap and yfs:
             dl = info_live(yfs)
             nmap[tk] = dl["nume"] if dl else yfs
-        grp.setdefault(yfs, {"Tiker": yfs, "Companie": nmap.get(tk, yfs), "Brut (€)": 0.0, "Net (€)": 0.0})
-        if "withholding" not in str(r["Type"]).lower() and amt > 0: grp[yfs]["Brut (€)"] += amt
+        grp.setdefault(yfs, {"Tiker": yfs, "Companie": nmap.get(tk, yfs), "Net (€)": 0.0})
         grp[yfs]["Net (€)"] += amt
-        dk = (dt_s[:10], yfs)
-        det.setdefault(dk, {"Data": dt_s, "Tiker": yfs, "Detalii": "", "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
+        zi = dt_s[:10] if dt_s else comm
+        dk = (zi, yfs)
+        det.setdefault(dk, {"Data": zi, "Tiker": yfs, "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
         if "withholding" in str(r["Type"]).lower() or amt < 0: det[dk]["Impozit (€)"] += amt
-        else:
-            det[dk]["Brut (€)"] += amt
-            det[dk]["Detalii"] = comm.replace(tk, "").strip()
-            if dt_s > det[dk]["Data"]: det[dk]["Data"] = dt_s
+        else: det[dk]["Brut (€)"] += amt
         det[dk]["Net (€)"] += amt
-    r_sum = pd.DataFrame([{"Tiker": v["Tiker"], "Companie": v["Companie"], "Brut (€)": round(v["Brut (€)"], 2), "Net (€)": round(v["Net (€)"], 2)} for v in grp.values()]).sort_values("Net (€)", ascending=False).reset_index(drop=True)
+    r_sum = pd.DataFrame([{"Tiker": v["Tiker"], "Companie": v["Companie"], "Net (€)": round(v["Net (€)"], 2)} for v in grp.values()]).sort_values("Net (€)", ascending=False).reset_index(drop=True)
     r_det = pd.DataFrame([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in item.items()} for item in det.values()]).sort_values("Data", ascending=False).reset_index(drop=True)
     return r_sum, r_det
 
 XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
 
 def fil_xtb(df_raw, tab):
-    if tab == "Dividente": return tbl_div(df_raw)
+    if tab == "Dividente": return tbl_div(df_raw)[0]
     t = tbl_xtb(df_raw)
     if t.empty or tab == "Active Totale": return t
     op = open_xtb(df_raw)
@@ -372,10 +370,10 @@ if st.session_state.b1:
     dx, _ = gh_get("date_xtb.csv")
     if cur_t == "Dividente" and not dx.empty:
         d_sum, d_det = tbl_div(dx)
-        c_st, c_dr = st.columns([1.15, 1])
+        c_st, c_dr = st.columns([1.05, 1])
         with c_st:
             sel_tk = st.session_state.get("div_sel")
-            sty = d_sum.style.apply(lambda r: ["background-color: #facc15; color: #0b111e; font-weight: 700;" if r["Tiker"] == sel_tk else "" for _ in r], axis=1)
+            sty = d_sum.style.format({"Net (€)": "{:.2f}"}).apply(lambda r: ["color: #facc15; font-weight: 700;" if (c == "Tiker" and r["Tiker"] == sel_tk) else "" for c in r.index], axis=1)
             ev = st.dataframe(sty, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key="tbl_div_sum")
             rows_sel = ev.selection.rows if ev and hasattr(ev, "selection") else []
             new_tk = d_sum.iloc[rows_sel[0]]["Tiker"] if rows_sel else None
@@ -386,7 +384,8 @@ if st.session_state.b1:
             if st.session_state.get("div_sel"):
                 tk_a = st.session_state.div_sel
                 sub = d_det[d_det["Tiker"] == tk_a].drop(columns=["Tiker"]).reset_index(drop=True)
-                st.dataframe(sub, use_container_width=True, hide_index=True)
+                sty_sub = sub.style.format({"Brut (€)": "{:.2f}", "Impozit (€)": "{:.2f}", "Net (€)": "{:.2f}"})
+                st.dataframe(sty_sub, use_container_width=True, hide_index=True)
     elif not dx.empty or cur_t == "Urmareste":
         st.dataframe(fil_xtb(dx, cur_t), use_container_width=True, hide_index=True)
 if st.session_state.b2:
