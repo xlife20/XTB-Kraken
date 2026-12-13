@@ -184,7 +184,17 @@ def header_live():
     dk, _ = gh_get("date_kraken.csv")
     if not dk.empty and "txid" in dk.columns:
         dk = dk.drop_duplicates(subset=["txid"], keep="last")
-    dep = (num(dx[(dx["_tip_raport"] == "XTB Cash") & (dx["Type"].astype(str).str.lower().str.contains("deposit"))]["Amount"]).clip(lower=0).sum() if not dx.empty and "_tip_raport" in dx.columns else 0.0) + (num(dk[(dk["type"].astype(str).str.lower() == "deposit") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).clip(lower=0).sum() if not dk.empty else 0.0)
+
+    has_xtb = not dx.empty and "_tip_raport" in dx.columns
+    cash_x = dx[dx["_tip_raport"] == "XTB Cash"] if has_xtb else pd.DataFrame()
+    t_cash = cash_x["Type"].astype(str).str.lower() if not cash_x.empty else pd.Series(dtype=str)
+
+    dep_x = float(num(cash_x[t_cash.str.contains("deposit")]["Amount"]).clip(lower=0).sum()) if not cash_x.empty else 0.0
+    ret_x = float(abs(num(cash_x[t_cash.str.contains("withdraw|payout")]["Amount"]).sum())) if not cash_x.empty else 0.0
+    div_net_x = float(num(cash_x[t_cash.str.contains("divident|dividend|withholding")]["Amount"]).sum()) if not cash_x.empty else 0.0
+
+    dep_k = float(num(dk[(dk["type"].astype(str).str.lower() == "deposit") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).clip(lower=0).sum()) if not dk.empty else 0.0
+
     op = get_open_xtb(dx)
     fx = curs_live()
     inv_x = 0.0
@@ -198,12 +208,30 @@ def header_live():
                 mon = "GBP" if s.endswith(".UK") else ("USD" if s.endswith(".US") else "EUR")
                 inv_x += float(r["v"] * r["pr"]) * fx.get(mon, 1.0)
     inv_k = max(0.0, float(-num(dk[(dk["type"].astype(str).str.lower() == "trade") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
+
     tx = tabel_xtb(dx)
     tk = tabel_kraken(dk)
     prof_x = float((tx["Valoare piață"] - tx["Valoare investită"]).sum()) if not tx.empty else 0.0
     prof_k = float(((tk["Cantit."] - tk["Recomp. Earn"]) * tk["Preț curent"] - tk["Valoare investită"]).sum()) if not tk.empty else 0.0
-    prof_tot = prof_x + prof_k
-    box = lambda t, v, col="#34d399", sgn="": f"<div class='idx'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>XTB + Kraken</div><div class='val' style='color:{col};font-weight:900;font-size:7px;margin:0;'>{sgn}{v:,.2f} €</div></div>"
+
+    box = lambda t, sub, v, col="#34d399", sgn="": f"<div class='idx'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>{sub}</div><div class='val' style='color:{col};font-weight:900;font-size:7px;margin:0;'>{sgn}{v:,.2f} €</div></div>"
+
+    if st.session_state.get("b1", False):
+        casute_html = (
+            f"{box('Depozit', 'XTB', dep_x)}"
+            f"{box('Retragere XTB', 'XTB', ret_x, '#f87171', '-' if ret_x > 0 else '')}"
+            f"{box('Investit', 'XTB', inv_x)}"
+            f"{box('Profit', 'XTB', prof_x, '#34d399' if prof_x >= 0 else '#f87171', '+' if prof_x > 0 else '')}"
+            f"{box('Divident', 'Net XTB', div_net_x, '#34d399' if div_net_x >= 0 else '#f87171')}"
+        )
+    else:
+        prof_tot = prof_x + prof_k
+        casute_html = (
+            f"{box('Depozit', 'XTB + Kraken', dep_x + dep_k)}"
+            f"{box('Investit', 'XTB + Kraken', inv_x + inv_k)}"
+            f"{box('Profit', 'XTB + Kraken', prof_tot, '#34d399' if prof_tot >= 0 else '#f87171', '+' if prof_tot > 0 else '')}"
+        )
+
     css = (
         "<style>.stApp{background:#0b111e;color:#f1f5f9;}.block-container{padding:0.6rem 1rem!important;max-width:100%!important;}"
         "header[data-testid='stHeader']{background:transparent;}.wrap{display:flex;align-items:stretch;gap:3px;width:fit-content;font-family:'Segoe UI',sans-serif;margin-bottom:10px;}"
@@ -213,7 +241,7 @@ def header_live():
         ".row{display:flex;justify-content:space-between;gap:6px;font-size:4.75px;padding:0.5px 0;}.st-grn{color:#34d399;font-weight:600;}.st-red{color:#f87171;font-weight:600;}.st-yel{color:#fbbf24;font-weight:600;}"
         "div.stButton>button{background:#132238;color:#93c5fd;border:1px solid #26436c;border-radius:6px;font-size:12px;padding:4px 12px;}</style>"
     )
-    st.markdown(f"{css}<div class='wrap'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}<div class='box'><div class='hdr'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div class='row'><span>🇺🇸 Wall Street:</span>{st_f(930,1320)}</div><div class='row'><span>🇪🇺 Europa / Madrid:</span>{st_f(540,1050)}</div><div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div></div>{box('Depozit', dep)}{box('Investit', inv_x+inv_k)}{box('Profit', prof_tot, '#34d399' if prof_tot >= 0 else '#f87171', '+' if prof_tot > 0 else '')}</div>", unsafe_allow_html=True)
+    st.markdown(f"{css}<div class='wrap'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}<div class='box'><div class='hdr'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div class='row'><span>🇺🇸 Wall Street:</span>{st_f(930,1320)}</div><div class='row'><span>🇪🇺 Europa / Madrid:</span>{st_f(540,1050)}</div><div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div></div>{casute_html}</div>", unsafe_allow_html=True)
 
 def importa(fisiere):
     ext_l, msgs, ok_all = list(), list(), True
@@ -273,9 +301,10 @@ def importa(fisiere):
 def toggle(k):
     st.session_state[k] = not st.session_state.get(k, False)
 
-header_live()
 for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False), ("b3", False)]:
     st.session_state.setdefault(k, v)
+
+header_live()
 
 if st.session_state.err:
     st.markdown("<style>div.stButton>button:first-child{background:#7f1d1d!important;color:#fca5a5!important;border-color:#ef4444!important;}</style>", unsafe_allow_html=True)
