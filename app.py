@@ -92,11 +92,9 @@ def open_xtb(df):
     df = cur_xtb(df)
     op = df[df["_tip_raport"] == "XTB Open"].copy() if not df.empty and "_tip_raport" in df.columns else pd.DataFrame()
     if op.empty: return op
-    op["v"], op["pr"], op["pu"] = num(op["Volume"]), 0.0, 0.0
-    for c in [c for c in op.columns if "open" in str(c).lower() and "price" in str(c).lower()]: op["pr"] = op["pr"].where(op["pr"] > 0, num(op[c]))
-    if "Value" in op.columns and "Net Profit" in op.columns:
-        op["pu"] = (num(op["Value"]) - num(op["Net Profit"])).clip(lower=0)
-    for c in [c for c in op.columns if any(k in str(c).lower() for k in ["purchase", "open value", "valor"])]: op["pu"] = op["pu"].where(op["pu"] > 0, num(op[c]))
+    op["v"] = num(op["Volume"])
+    op["pr"] = num(op["Open price"]) if "Open price" in op.columns else (num(op["Open Price"]) if "Open Price" in op.columns else 0.0)
+    op["pu"] = (num(op["Value"]) - num(op["Net Profit"])).clip(lower=0) if ("Value" in op.columns and "Net Profit" in op.columns) else 0.0
     return op[op["v"] > 0]
 
 @st.cache_data(ttl=55)
@@ -203,7 +201,7 @@ def idx_html(tk, nm):
     except Exception: return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
 def refresh_live():
-    for fn in (fx_live, info_live, tbl_xtb, tbl_kraken, idx_html):
+    for fn in (gh_get, fx_live, info_live, tbl_xtb, tbl_kraken, idx_html):
         fn.clear()
 
 @st.fragment(run_every=60)
