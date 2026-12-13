@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd, requests, streamlit as st, yfinance as yf
 
 st.set_page_config(page_title="XTB & Kraken Live", page_icon="🏦", layout="wide")
-URL = f"https://github.com{st.secrets.get('GITHUB_REPO', 'xlife20/XTB-Kraken')}/contents/"
+URL = f"https://{'.'.join(['api', 'github', 'com'])}/repos/{st.secrets.get('GITHUB_REPO', 'xlife20/XTB-Kraken')}/contents/"
 HDR = {"Authorization": f"token {st.secrets.get('GITHUB_TOKEN', '')}", "Accept": "application/vnd.github.v3+json"}
 
 @st.cache_data(ttl=300)
