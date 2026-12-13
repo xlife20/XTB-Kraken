@@ -168,7 +168,9 @@ def tbl_div(df):
         zi_sort = dt_p.strftime("%Y-%m-%d") if pd.notna(dt_p) else (dt_s[:10] if dt_s else comm)
         zi_fmt = f"{dt_p.day:02d} {luni[dt_p.month]} {dt_p.year}" if pd.notna(dt_p) else zi_sort
         dk = (zi_sort, yfs)
-        det.setdefault(dk, {"_s": zi_sort, "Data": zi_fmt, "Tiker": yfs, "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
+        an_s = int(dt_p.year) if pd.notna(dt_p) else 0
+        lu_n = int(dt_p.month) if pd.notna(dt_p) else 0
+        det.setdefault(dk, {"_s": zi_sort, "_an": an_s, "_lu": lu_n, "Data": zi_fmt, "Tiker": yfs, "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
         if "withholding" in str(r["Type"]).lower() or amt < 0: det[dk]["Impozit (€)"] += amt
         else: det[dk]["Brut (€)"] += amt
         det[dk]["Net (€)"] += amt
@@ -369,9 +371,23 @@ def zona_dividente(d_sum, d_det):
         st.dataframe(sty, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key="tbl_div_sum")
     with c_dr:
         if sel_tk:
-            sub = d_det[d_det["Tiker"] == sel_tk].drop(columns=["Tiker"]).reset_index(drop=True)
+            sub = d_det[d_det["Tiker"] == sel_tk].drop(columns=["Tiker", "_an", "_lu"]).reset_index(drop=True)
             sty_sub = sub.style.format({"Brut (€)": "{:.2f}", "Impozit (€)": "{:.2f}", "Net (€)": "{:.2f}"})
             st.dataframe(sty_sub, use_container_width=True, hide_index=True)
+        elif not d_det.empty:
+            ani = sorted([int(a) for a in d_det["_an"].unique() if a >= 2025])
+            opt = st.selectbox("Vizualizare:", ["Dividente"] + [str(a) for a in ani], key="div_graf_sel", label_visibility="collapsed")
+            luni_ord = ["Ian", "Feb", "Mar", "Apr", "Mai", "Iun", "Iul", "Aug", "Sep", "Oct", "Noi", "Dec"]
+            if opt == "Dividente":
+                g_an = d_det[d_det["_an"] >= 2025].groupby("_an")["Net (€)"].sum().reindex(ani, fill_value=0.0)
+                df_g = pd.DataFrame({"An": [str(a) for a in ani], "Net (€)": g_an.values}).set_index("An")
+                st.bar_chart(df_g, color="#34d399", height=280)
+            else:
+                an_sel = int(opt)
+                sub_an = d_det[(d_det["_an"] == an_sel) & (d_det["Brut (€)"] > 0)]
+                cnt_lu = [int((sub_an["_lu"] == m).sum()) for m in range(1, 13)]
+                df_g = pd.DataFrame({"Luna": pd.Categorical(luni_ord, categories=luni_ord, ordered=True), "Nr. Dividente": cnt_lu}).set_index("Luna")
+                st.bar_chart(df_g, color="#facc15", height=280)
 
 HR = "<hr style='border:none;border-top:2px solid #fff;margin:6px 0 12px 0;'>"
 if st.session_state.b1:
