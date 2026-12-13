@@ -148,6 +148,7 @@ def tbl_div(df):
             for _, r in op.iterrows():
                 k = str(r[c_tk]).strip().upper()
                 if k and k not in nmap and pd.notna(r[c_in]): nmap[k] = str(r[c_in]).strip()
+    luni = {1:"Ian", 2:"Feb", 3:"Mar", 4:"Apr", 5:"Mai", 6:"Iun", 7:"Iul", 8:"Aug", 9:"Sep", 10:"Oct", 11:"Noi", 12:"Dec"}
     grp, det = {}, {}
     for _, r in cx.iterrows():
         comm = str(r.get("Comment", "")).strip()
@@ -161,14 +162,17 @@ def tbl_div(df):
             nmap[tk] = dl["nume"] if dl else yfs
         grp.setdefault(yfs, {"Tiker": yfs, "Companie": nmap.get(tk, yfs), "Net (€)": 0.0})
         grp[yfs]["Net (€)"] += amt
-        zi = dt_s[:10] if dt_s else comm
-        dk = (zi, yfs)
-        det.setdefault(dk, {"Data": zi, "Tiker": yfs, "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
+        dt_p = pd.to_datetime(dt_s, errors="coerce")
+        zi_sort = dt_p.strftime("%Y-%m-%d") if pd.notna(dt_p) else (dt_s[:10] if dt_s else comm)
+        zi_fmt = f"{dt_p.day:02d} {luni[dt_p.month]} {dt_p.year}" if pd.notna(dt_p) else zi_sort
+        dk = (zi_sort, yfs)
+        det.setdefault(dk, {"_s": zi_sort, "Data": zi_fmt, "Tiker": yfs, "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
         if "withholding" in str(r["Type"]).lower() or amt < 0: det[dk]["Impozit (€)"] += amt
         else: det[dk]["Brut (€)"] += amt
         det[dk]["Net (€)"] += amt
     r_sum = pd.DataFrame([{"Tiker": v["Tiker"], "Companie": v["Companie"], "Net (€)": round(v["Net (€)"], 2)} for v in grp.values()]).sort_values("Net (€)", ascending=False).reset_index(drop=True)
-    r_det = pd.DataFrame([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in item.items()} for item in det.values()]).sort_values("Data", ascending=False).reset_index(drop=True)
+    r_det = pd.DataFrame([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in item.items()} for item in det.values()])
+    if not r_det.empty: r_det = r_det.sort_values("_s", ascending=False).drop(columns=["_s"]).reset_index(drop=True)
     return r_sum, r_det
 
 XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
