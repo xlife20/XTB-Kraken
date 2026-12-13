@@ -338,7 +338,7 @@ def toggle(k):
         for x in ("b1", "b2", "b3"):
             if x != k: st.session_state[x] = False
 
-for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", "Active Totale"), ("watchlist", []), ("div_sel", None)]: st.session_state.setdefault(k, v)
+for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", "Active Totale"), ("watchlist", [])]: st.session_state.setdefault(k, v)
 header_live()
 
 btns = [("Portofoliu XTB", "b1"), ("Kraken", "b2"), ("Recomandat XTB", "b3"), ("⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere"), "imp")]
@@ -357,12 +357,26 @@ if st.session_state.imp:
     if up and st.button(f"🚀 Salvează pe GitHub ({len(up)})", use_container_width=True):
         ok, ms = importa(up); st.session_state.msg, st.session_state.err, st.session_state.imp = ms, not ok, not ok; st.rerun()
 
+@st.fragment
+def zona_dividente(d_sum, d_det):
+    c_st, c_dr = st.columns([1.05, 1])
+    sel_rows = st.session_state.get("tbl_div_sum", {}).get("selection", {}).get("rows", [])
+    sel_tk = d_sum.iloc[sel_rows[0]]["Tiker"] if sel_rows else None
+    with c_st:
+        sty = d_sum.style.format({"Net (€)": "{:.2f}"}).apply(lambda r: ["color: #facc15; font-weight: 700;" if (c == "Tiker" and r["Tiker"] == sel_tk) else "" for c in r.index], axis=1)
+        st.dataframe(sty, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key="tbl_div_sum")
+    with c_dr:
+        if sel_tk:
+            sub = d_det[d_det["Tiker"] == sel_tk].drop(columns=["Tiker"]).reset_index(drop=True)
+            sty_sub = sub.style.format({"Brut (€)": "{:.2f}", "Impozit (€)": "{:.2f}", "Net (€)": "{:.2f}"})
+            st.dataframe(sty_sub, use_container_width=True, hide_index=True)
+
 HR = "<hr style='border:none;border-top:2px solid #fff;margin:6px 0 12px 0;'>"
 if st.session_state.b1:
     cur_t = st.session_state.get("xtb_tab", "Active Totale")
     for col_t, tb in zip(st.columns(len(XTB_TABS)), XTB_TABS):
         with col_t:
-            st.button(f"{'⭐' if cur_t == tb else '☆'} {tb}", key=f"xtb_t_{tb}", type="tertiary", on_click=lambda t=tb: st.session_state.update(xtb_tab=t, div_sel=None))
+            st.button(f"{'⭐' if cur_t == tb else '☆'} {tb}", key=f"xtb_t_{tb}", type="tertiary", on_click=lambda t=tb: st.session_state.update(xtb_tab=t))
     st.markdown(HR, unsafe_allow_html=True)
     if cur_t == "Urmareste":
         c_in1, c_in2 = st.columns([4, 1])
@@ -374,22 +388,7 @@ if st.session_state.b1:
     dx, _ = gh_get("date_xtb.csv")
     if cur_t == "Dividente" and not dx.empty:
         d_sum, d_det = tbl_div(dx)
-        c_st, c_dr = st.columns([1.05, 1])
-        with c_st:
-            sel_tk = st.session_state.get("div_sel")
-            sty = d_sum.style.format({"Net (€)": "{:.2f}"}).apply(lambda r: ["color: #facc15; font-weight: 700;" if (c == "Tiker" and r["Tiker"] == sel_tk) else "" for c in r.index], axis=1)
-            ev = st.dataframe(sty, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key="tbl_div_sum")
-            rows_sel = ev.selection.rows if ev and hasattr(ev, "selection") else []
-            new_tk = d_sum.iloc[rows_sel[0]]["Tiker"] if rows_sel else None
-            if new_tk != sel_tk:
-                st.session_state.div_sel = new_tk
-                st.rerun()
-        with c_dr:
-            if st.session_state.get("div_sel"):
-                tk_a = st.session_state.div_sel
-                sub = d_det[d_det["Tiker"] == tk_a].drop(columns=["Tiker"]).reset_index(drop=True)
-                sty_sub = sub.style.format({"Brut (€)": "{:.2f}", "Impozit (€)": "{:.2f}", "Net (€)": "{:.2f}"})
-                st.dataframe(sty_sub, use_container_width=True, hide_index=True)
+        zona_dividente(d_sum, d_det)
     elif not dx.empty or cur_t == "Urmareste":
         st.dataframe(fil_xtb(dx, cur_t), use_container_width=True, hide_index=True)
 if st.session_state.b2:
