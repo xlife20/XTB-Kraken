@@ -135,9 +135,9 @@ def tbl_xtb(df):
 @st.cache_data(ttl=55)
 def tbl_div(df):
     df = cur_xtb(df)
-    if df.empty or "_tip_raport" not in df.columns: return pd.DataFrame()
+    if df.empty or "_tip_raport" not in df.columns: return pd.DataFrame(), pd.DataFrame()
     cx = df[(df["_tip_raport"] == "XTB Cash") & (df["Type"].astype(str).str.lower().str.contains("divident|dividend|withholding"))].copy()
-    if cx.empty: return pd.DataFrame()
+    if cx.empty: return pd.DataFrame(), pd.DataFrame()
     c_dt = next((c for c in cx.columns if "time" in str(c).lower() or "date" in str(c).lower()), None)
     op = open_xtb(df)
     nmap = {}
@@ -148,24 +148,30 @@ def tbl_div(df):
             for _, r in op.iterrows():
                 k = str(r[c_tk]).strip().upper()
                 if k and k not in nmap and pd.notna(r[c_in]): nmap[k] = str(r[c_in]).strip()
-    grp = {}
+    grp, det = {}, {}
     for _, r in cx.iterrows():
         comm = str(r.get("Comment", "")).strip()
         tk = comm.split()[0].upper() if comm.split() else ""
+        yfs = yf_sym(tk) if tk else ""
         amt = float(pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
         dt_s = str(r[c_dt]).strip() if (c_dt and pd.notna(r[c_dt])) else ""
-        key = (dt_s[:10], tk)
-        grp.setdefault(key, {"Data": dt_s, "Tiker": yf_sym(tk) if tk else "", "Companie": nmap.get(tk, tk), "Detalii": "", "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
-        if "withholding" in str(r["Type"]).lower() or amt < 0:
-            grp[key]["Impozit (€)"] += amt
+        if tk not in nmap and yfs:
+            dl = info_live(yfs)
+            nmap[tk] = dl["nume"] if dl else yfs
+        grp.setdefault(yfs, {"Tiker": yfs, "Companie": nmap.get(tk, yfs), "Brut (€)": 0.0, "Net (€)": 0.0})
+        if "withholding" not in str(r["Type"]).lower() and amt > 0: grp[yfs]["Brut (€)"] += amt
+        grp[yfs]["Net (€)"] += amt
+        dk = (dt_s[:10], yfs)
+        det.setdefault(dk, {"Data": dt_s, "Tiker": yfs, "Detalii": "", "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
+        if "withholding" in str(r["Type"]).lower() or amt < 0: det[dk]["Impozit (€)"] += amt
         else:
-            grp[key]["Brut (€)"] += amt
-            grp[key]["Detalii"] = comm.replace(tk, "").strip()
-            if dt_s > grp[key]["Data"]: grp[key]["Data"] = dt_s
-        grp[key]["Net (€)"] += amt
-    rows = [{k: (round(v, 2) if isinstance(v, float) else v) for k, v in item.items()} for item in grp.values()]
-    res = pd.DataFrame(rows)
-    return res.sort_values("Data", ascending=False).reset_index(drop=True) if not res.empty else res
+            det[dk]["Brut (€)"] += amt
+            det[dk]["Detalii"] = comm.replace(tk, "").strip()
+            if dt_s > det[dk]["Data"]: det[dk]["Data"] = dt_s
+        det[dk]["Net (€)"] += amt
+    r_sum = pd.DataFrame([{"Tiker": v["Tiker"], "Companie": v["Companie"], "Brut (€)": round(v["Brut (€)"], 2), "Net (€)": round(v["Net (€)"], 2)} for v in grp.values()]).sort_values("Net (€)", ascending=False).reset_index(drop=True)
+    r_det = pd.DataFrame([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in item.items()} for item in det.values()]).sort_values("Data", ascending=False).reset_index(drop=True)
+    return r_sum, r_det
 
 XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
 
@@ -248,7 +254,7 @@ def idx_html(tk, nm):
     except Exception: return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
 def refresh_live():
-    for fn in (gh_get, fx_live, info_live, tbl_xtb, tbl_kraken, idx_html):
+    for fn in (gh_get, fx_live, info_live, tbl_xtb, tbl_div, tbl_kraken, idx_html):
         fn.clear()
 
 @st.fragment(run_every=60)
@@ -330,7 +336,7 @@ def toggle(k):
         for x in ("b1", "b2", "b3"):
             if x != k: st.session_state[x] = False
 
-for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", "Active Totale"), ("watchlist", [])]: st.session_state.setdefault(k, v)
+for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", "Active Totale"), ("watchlist", []), ("div_sel", None)]: st.session_state.setdefault(k, v)
 header_live()
 
 btns = [("Portofoliu XTB", "b1"), ("Kraken", "b2"), ("Recomandat XTB", "b3"), ("⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere"), "imp")]
@@ -354,7 +360,7 @@ if st.session_state.b1:
     cur_t = st.session_state.get("xtb_tab", "Active Totale")
     for col_t, tb in zip(st.columns(len(XTB_TABS)), XTB_TABS):
         with col_t:
-            st.button(f"{'⭐' if cur_t == tb else '☆'} {tb}", key=f"xtb_t_{tb}", type="tertiary", on_click=lambda t=tb: st.session_state.update(xtb_tab=t))
+            st.button(f"{'⭐' if cur_t == tb else '☆'} {tb}", key=f"xtb_t_{tb}", type="tertiary", on_click=lambda t=tb: st.session_state.update(xtb_tab=t, div_sel=None))
     st.markdown(HR, unsafe_allow_html=True)
     if cur_t == "Urmareste":
         c_in1, c_in2 = st.columns([4, 1])
@@ -364,7 +370,24 @@ if st.session_state.b1:
                 if nk.strip().upper() not in st.session_state.watchlist: st.session_state.watchlist.append(nk.strip().upper())
                 st.rerun()
     dx, _ = gh_get("date_xtb.csv")
-    if not dx.empty or cur_t == "Urmareste":
+    if cur_t == "Dividente" and not dx.empty:
+        d_sum, d_det = tbl_div(dx)
+        c_st, c_dr = st.columns([1.15, 1])
+        with c_st:
+            sel_tk = st.session_state.get("div_sel")
+            sty = d_sum.style.apply(lambda r: ["background-color: #facc15; color: #0b111e; font-weight: 700;" if r["Tiker"] == sel_tk else "" for _ in r], axis=1)
+            ev = st.dataframe(sty, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key="tbl_div_sum")
+            rows_sel = ev.selection.rows if ev and hasattr(ev, "selection") else []
+            new_tk = d_sum.iloc[rows_sel[0]]["Tiker"] if rows_sel else None
+            if new_tk != sel_tk:
+                st.session_state.div_sel = new_tk
+                st.rerun()
+        with c_dr:
+            if st.session_state.get("div_sel"):
+                tk_a = st.session_state.div_sel
+                sub = d_det[d_det["Tiker"] == tk_a].drop(columns=["Tiker"]).reset_index(drop=True)
+                st.dataframe(sub, use_container_width=True, hide_index=True)
+    elif not dx.empty or cur_t == "Urmareste":
         st.dataframe(fil_xtb(dx, cur_t), use_container_width=True, hide_index=True)
 if st.session_state.b2:
     st.markdown(HR, unsafe_allow_html=True); dk, _ = gh_get("date_kraken.csv")
