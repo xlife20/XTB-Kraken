@@ -152,7 +152,9 @@ def tbl_div(df):
     grp, det = {}, {}
     for _, r in cx.iterrows():
         comm = str(r.get("Comment", "")).strip()
-        tk = comm.split()[0].upper() if comm.split() else ""
+        raw_tk = str(r.get("Ticker", "")).strip().upper()
+        parts = [p for p in comm.split() if p.lower() != "corr"]
+        tk = raw_tk if (raw_tk and raw_tk != "NAN") else (parts[0].upper() if parts else "")
         yfs = yf_sym(tk) if tk else ""
         amt = float(pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
         dt_s = str(r[c_dt]).strip() if (c_dt and pd.notna(r[c_dt])) else ""
