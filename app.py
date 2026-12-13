@@ -83,8 +83,11 @@ def info_live(sym):
         rs = d.clip(lower=0).ewm(alpha=1/14, min_periods=14).mean() / (-d.clip(upper=0)).ewm(alpha=1/14, min_periods=14).mean()
         rsi = round(float((100 - 100 / (1 + rs)).iloc[-1]), 1) if len(cl_live) >= 15 else None
         sma = f"{((p - float(cl_live.rolling(200).mean().iloc[-1])) / float(cl_live.rolling(200).mean().iloc[-1]) * 100):+.2f}%" if len(cl_live) >= 200 else ""
-        inf = tk.info or {}; m = str(inf.get("currency") or "EUR"); div = float(inf.get("dividendRate") or 0.0)
-        if m == "GBp": p /= 100.0; m = "GBP"
+        try: inf = tk.info or {}
+        except Exception: inf = {}
+        m = str(inf.get("currency") or getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
+        if m == "GBp" or (sym.endswith(".L") and p > 100): p /= 100.0; m = "GBP"
+        div = float(inf.get("dividendRate") or 0.0)
         return {"nume": inf.get("longName") or inf.get("shortName") or sym, "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"), "mon": m.upper(), "p": p, "rsi": rsi, "sma": sma, "div": div}
     except Exception: return None
 
