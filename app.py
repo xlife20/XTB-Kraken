@@ -248,6 +248,42 @@ def tbl_kraken(df):
         res = res.sort_values("_r", ascending=False).drop(columns=["_r"]).reset_index(drop=True)
     return res
 
+KR_TABS = ["Portofoliu", "BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR"]
+
+@st.cache_data(ttl=55)
+def tbl_kraken_ist(df, pair):
+    if df.empty or "type" not in df.columns: return pd.DataFrame()
+    if "txid" in df.columns: df = df.drop_duplicates("txid", keep="last").copy()
+    mon_target = pair.split("-")[0].upper()
+    df["amt"] = num(df["amount"]); df["fee_n"] = num(df["fee"]) if "fee" in df.columns else 0.0
+    df["mon"] = df["asset"].astype(str).str.upper().str.strip().str.replace(".F", "", regex=False).str.replace(".S", "", regex=False).replace({"XXBT": "BTC", "XBT": "BTC", "XETH": "ETH", "XXRP": "XRP", "ZEUR": "EUR"})
+    luni = {1:"Ian", 2:"Feb", 3:"Mar", 4:"Apr", 5:"Mai", 6:"Iun", 7:"Iul", 8:"Aug", 9:"Sep", 10:"Oct", 11:"Noi", 12:"Dec"}
+    rows = []
+    tr = df[df["type"].astype(str).str.lower() == "trade"]
+    if not tr.empty and "refid" in tr.columns:
+        for _, g in tr.groupby("refid", sort=False):
+            cr = g[g["mon"] == mon_target]
+            er = g[g["mon"] == "EUR"]
+            if not cr.empty:
+                cant = float(cr["amt"].sum())
+                eur_val = abs(float(er["amt"].sum())) if not er.empty else 0.0
+                fee_val = float(er["fee_n"].sum()) if not er.empty else float(cr["fee_n"].sum())
+                dt_raw = str(cr["time"].iloc[0]) if "time" in cr.columns else ""
+                dt_p = pd.to_datetime(dt_raw, errors="coerce")
+                zi_s = dt_p.strftime("%Y-%m-%d %H:%M") if pd.notna(dt_p) else dt_raw
+                zi_f = f"{dt_p.day:02d} {luni[dt_p.month]} {dt_p.year}" if pd.notna(dt_p) else dt_raw[:10]
+                pret = (eur_val / abs(cant)) if abs(cant) > 0 else 0.0
+                rows.append({"_s": zi_s, "Data": zi_f, "Tip": "Cumpărare" if cant > 0 else "Vânzare", "Cantitate": round(abs(cant), 6), "Preț (€)": round(pret, 4 if pret < 5 else 2), "Taxă (€)": round(fee_val, 2), "Total (€)": round(eur_val + fee_val if cant > 0 else eur_val - fee_val, 2)})
+    for _, r in df[(df["type"].astype(str).str.lower().isin(["staking", "earn", "reward"])) & (df["mon"] == mon_target) & (df["amt"] > 0)].iterrows():
+        dt_raw = str(r["time"]) if "time" in r else ""
+        dt_p = pd.to_datetime(dt_raw, errors="coerce")
+        zi_s = dt_p.strftime("%Y-%m-%d %H:%M") if pd.notna(dt_p) else dt_raw
+        zi_f = f"{dt_p.day:02d} {luni[dt_p.month]} {dt_p.year}" if pd.notna(dt_p) else dt_raw[:10]
+        rows.append({"_s": zi_s, "Data": zi_f, "Tip": "Recompensă Earn", "Cantitate": round(float(r["amt"]), 6), "Preț (€)": 0.0, "Taxă (€)": 0.0, "Total (€)": 0.0})
+    res = pd.DataFrame(rows)
+    if not res.empty: res = res.sort_values("_s", ascending=False).drop(columns=["_s"]).reset_index(drop=True)
+    return res
+
 @st.cache_data(ttl=55)
 def idx_html(tk, nm):
     try:
@@ -260,7 +296,7 @@ def idx_html(tk, nm):
     except Exception: return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
 def refresh_live():
-    for fn in (gh_get, fx_live, info_live, tbl_xtb, tbl_div, tbl_kraken, idx_html):
+    for fn in (gh_get, fx_live, info_live, tbl_xtb, tbl_div, tbl_kraken, tbl_kraken_ist, idx_html):
         fn.clear()
 
 @st.fragment(run_every=60)
@@ -289,6 +325,8 @@ def header_live():
     box = lambda t, s, v, c="#34d399", sg="": f"<div class='stat'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>{s}</div><div class='val' style='color:{c};font-weight:900;font-size:7px;margin:0;'>{sg}{v:,.2f} €</div></div>"
     if st.session_state.get("b1"):
         ch = f"{box('Depozit','XTB',dep_x)}{box('Retragere','XTB',ret_x,'#f87171','-' if ret_x>0 else '')}{box('Investit','XTB',inv_x)}{box('Profit','XTB',px,'#34d399' if px>=0 else '#f87171','+' if px>0 else '')}{box('Divident','Net XTB',div_x,'#34d399' if div_x>=0 else '#f87171')}"
+    elif st.session_state.get("b2"):
+        ch = f"{box('Depozit','Kraken',dep_k)}{box('Retragere','Kraken',ret_k,'#f87171','-' if ret_k>0 else '')}{box('Investit','Kraken',inv_k)}{box('Profit','Kraken',pk,'#34d399' if pk>=0 else '#f87171','+' if pk>0 else '')}"
     else:
         vd, vr, vi, vp = dep_x + dep_k, ret_x + ret_k, inv_x + inv_k, px + pk
         ch = f"{box('Depozit','XTB + Kraken',vd)}{box('Retragere','XTB + Kraken',vr,'#f87171','-' if vr>0 else '')}{box('Investit','XTB + Kraken',vi)}{box('Profit','XTB + Kraken',vp,'#34d399' if vp>=0 else '#f87171','+' if vp>0 else '')}"
@@ -336,13 +374,14 @@ def importa(fisiere):
 def toggle(k):
     st.session_state[k] = not st.session_state.get(k, False)
     if k == "b1" and st.session_state.b1: st.session_state.xtb_tab = "Active Totale"
+    if k == "b2" and st.session_state.b2: st.session_state.kr_tab = "Portofoliu"
     if k in ("b1", "b2", "b3") and st.session_state[k]:
         refresh_live()
         st.session_state.t0 = time.time()
         for x in ("b1", "b2", "b3"):
             if x != k: st.session_state[x] = False
 
-for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", "Active Totale"), ("watchlist", [])]: st.session_state.setdefault(k, v)
+for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", "Active Totale"), ("kr_tab", "Portofoliu"), ("watchlist", [])]: st.session_state.setdefault(k, v)
 header_live()
 
 btns = [("Portofoliu XTB", "b1"), ("Kraken", "b2"), ("Recomandat XTB", "b3"), ("⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere"), "imp")]
@@ -410,7 +449,12 @@ if st.session_state.b1:
     elif not dx.empty or cur_t == "Urmareste":
         st.dataframe(fil_xtb(dx, cur_t), use_container_width=True, hide_index=True)
 if st.session_state.b2:
+    cur_k = st.session_state.get("kr_tab", "Portofoliu")
+    for col_k, kb in zip(st.columns(len(KR_TABS)), KR_TABS):
+        with col_k:
+            st.button(f"{'⭐' if cur_k == kb else '☆'} {kb}", key=f"kr_t_{kb}", type="tertiary", on_click=lambda t=kb: st.session_state.update(kr_tab=t))
     st.markdown(HR, unsafe_allow_html=True); dk, _ = gh_get("date_kraken.csv")
-    if not dk.empty: st.dataframe(tbl_kraken(dk), use_container_width=True, hide_index=True)
+    if not dk.empty:
+        st.dataframe(tbl_kraken(dk) if cur_k == "Portofoliu" else tbl_kraken_ist(dk, cur_k), use_container_width=True, hide_index=True)
 if st.session_state.b3:
     st.markdown(HR, unsafe_allow_html=True); st.info("Secțiunea **Recomandat XTB** este pregătită.")
