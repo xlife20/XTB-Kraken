@@ -107,6 +107,7 @@ def tbl_xtb(df):
         if k: divs[k] = divs.get(k, 0.0) + (pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
     c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
     c_in = next((c for c in op.columns if "instrument" in str(c).lower()), None)
+    dts = [c for c in op.columns if "open time" in str(c).lower()]
     fx, rows = fx_live(), []
     for sym, g in op.groupby(c_tk, sort=False):
         ss = str(sym).strip(); yfs = yf_sym(ss); act = float(g["v"].sum()); pm = float((g["v"] * g["pr"]).sum() / act)
@@ -114,11 +115,10 @@ def tbl_xtb(df):
         if ss.upper().endswith(".UK") and dl["mon"] == "GBP" and pm > dl["p"] * 20: pm /= 100.0
         ri = str(g[c_in].dropna().iloc[0]).strip() if (c_in and not g[c_in].dropna().empty) else ""
         comp = ri if (ri and ri.lower() != "nan") else dl["nume"]
-        curs_curent = fx.get(dl["mon"], 1.0)
-        inv = act * pm * curs_curent
-        pia = act * dl["p"] * curs_curent
+        inv = float(g["pu"].sum()) if g["pu"].sum() > 0 else sum(float(r["v"] * r["pr"]) * fx_ist(dl["mon"], next((r[c] for c in dts if pd.notna(r[c])), datetime.now())) for _, r in g.iterrows())
+        pia = act * dl["p"] * fx.get(dl["mon"], 1.0)
         dv = max(0.0, divs.get(ss.upper(), 0.0))
-        da = act * dl["div"] * curs_curent
+        da = act * dl["div"] * fx.get(dl["mon"], 1.0)
         prof = pia - inv
         rows.append({"Tiker": yfs, "Companie": comp, "Sector": dl["sec"], "Acțiuni": round(act, 4), "Preț mediu": round(pm, 4 if pm < 5 else 2), "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"], "Preț curent": round(dl["p"], 4 if dl["p"] < 5 else 2), "Mon.": dl["mon"], "Valoare investită": round(inv, 2), "Valoare piață": round(pia, 2), "Divid.": round(dv, 2), "Divid. / an (Est.)": round(da, 2), "Div. %": f"{(dl['div']/dl['p']*100):.2f}%" if dl["p"] and dl["div"] else "", "YoC %": f"{(dl['div']/pm*100):.2f}%" if pm and dl["div"] else "", "Profit / Pierdere": round(prof, 2), "Rand. %": f"{(prof/inv*100):+.2f}%" if inv else "+0.00%", "_r": pia})
     res = pd.DataFrame(rows)
