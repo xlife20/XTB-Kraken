@@ -1,11 +1,13 @@
 import base64, hashlib, io, time, zipfile
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
 import pandas as pd, requests, streamlit as st, yfinance as yf
 
 st.set_page_config(page_title="XTB & Kraken Live", page_icon="🏦", layout="wide")
 URL = f"https://{'.'.join(['api', 'github', 'com'])}/repos/{st.secrets.get('GITHUB_REPO', 'xlife20/XTB-Kraken')}/contents/"
 HDR = {"Authorization": f"token {st.secrets.get('GITHUB_TOKEN', '')}", "Accept": "application/vnd.github.v3+json"}
+LUNI = {1:"Ian",2:"Feb",3:"Mar",4:"Apr",5:"Mai",6:"Iun",7:"Iul",8:"Aug",9:"Sep",10:"Oct",11:"Noi",12:"Dec"}
+XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
+KR_TABS = ["Portofoliu", "BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR", "Depunere"]
 
 @st.cache_data(ttl=300)
 def gh_get(f):
@@ -18,6 +20,9 @@ def gh_save(f, df, sha=None):
     return requests.put(URL + f, json=p, headers=HDR).status_code in (200, 201)
 
 def num(s): return pd.to_numeric(s.astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+def fmt_dt(raw):
+    p = pd.to_datetime(str(raw), errors="coerce")
+    return (p.strftime("%Y-%m-%d %H:%M"), f"{p.day:02d} {LUNI[p.month]} {p.year}") if pd.notna(p) else (str(raw), str(raw)[:10])
 
 def amp(df, tip):
     ks = ["Position", "ID", "Ticker", "Symbol", "Type", "Volume", "Open Price", "Open price", "Open Time (UTC)", "Open time", "Time", "Amount", "Comment", "txid"]
@@ -31,23 +36,23 @@ def cur_xtb(df):
         g = g.copy()
         if tip == "XTB Open":
             dts = [c for c in g.columns if "open time" in str(c).lower()]
-            if dts:
-                ok = pd.Series(False, index=g.index)
-                for c in dts: ok |= g[c].notna() & g[c].astype(str).str.strip().ne("") & g[c].astype(str).str.lower().ne("nan")
-                g = g[ok]
-        if not g.empty:
-            g["_k"] = amp(g, tip); out.append(g.drop_duplicates("_k", keep="last").drop(columns=["_k"]))
+            if dts: g = g[pd.concat([g[c].notna() & g[c].astype(str).str.strip().ne("") & g[c].astype(str).str.lower().ne("nan") for c in dts], axis=1).any(axis=1)]
+        if not g.empty: g["_k"] = amp(g, tip); out.append(g.drop_duplicates("_k", keep="last").drop(columns=["_k"]))
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=df.columns)
+
+def yf_sym(s):
+    s = str(s).strip().upper()
+    for k, v in {".US":"",".UK":".L",".ES":".MC",".IT":".MI",".FR":".PA",".NL":".AS",".CH":".SW",".PL":".WA"}.items():
+        if s.endswith(k): return s[:-len(k)] + v
+    return s
 
 @st.cache_data(ttl=55)
 def fx_live():
     c = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}
     for m in ["USD", "GBP", "CHF", "PLN", "DKK", "SEK"]:
         try:
-            tk = yf.Ticker(f"EUR{m}=X"); p = getattr(tk.fast_info, "last_price", None)
-            if not p or p <= 0:
-                d = tk.history(period="1d", interval="1m")["Close"]; p = float(d.iloc[-1]) if not d.empty else 0.0
-            if p and p > 0: c[m] = 1.0 / float(p)
+            tk = yf.Ticker(f"EUR{m}=X"); p = getattr(tk.fast_info, "last_price", None) or float(tk.history(period="1d", interval="1m")["Close"].iloc[-1])
+            if p > 0: c[m] = 1.0 / float(p)
         except Exception: pass
     return c
 
@@ -62,23 +67,16 @@ def fx_ist(m, dt_s):
     except Exception: pass
     return {"USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}.get(m, 1.0)
 
-def yf_sym(s):
-    s = str(s).strip().upper()
-    for k, v in {".US": "", ".UK": ".L", ".ES": ".MC", ".IT": ".MI", ".FR": ".PA", ".NL": ".AS", ".CH": ".SW", ".PL": ".WA"}.items():
-        if s.endswith(k): return s[:-len(k)] + v
-    return s
-
 @st.cache_data(ttl=55)
 def info_live(sym):
     try:
         tk = yf.Ticker(sym); cl = tk.history(period="1y")["Close"].dropna()
         if cl.empty: return None
-        p_live = getattr(tk.fast_info, "last_price", None)
-        p = float(p_live) if (p_live and p_live > 0) else float(cl.iloc[-1])
-        cl_live = pd.concat([cl.iloc[:-1], pd.Series([p], index=[cl.index[-1]])]); d = cl_live.diff()
+        p = float(getattr(tk.fast_info, "last_price", None) or cl.iloc[-1])
+        cl_l = pd.concat([cl.iloc[:-1], pd.Series([p], index=[cl.index[-1]])]); d = cl_l.diff()
         rs = d.clip(lower=0).ewm(alpha=1/14, min_periods=14).mean() / (-d.clip(upper=0)).ewm(alpha=1/14, min_periods=14).mean()
-        rsi = round(float((100 - 100 / (1 + rs)).iloc[-1]), 1) if len(cl_live) >= 15 else None
-        sma = f"{((p - float(cl_live.rolling(200).mean().iloc[-1])) / float(cl_live.rolling(200).mean().iloc[-1]) * 100):+.2f}%" if len(cl_live) >= 200 else ""
+        rsi = round(float((100 - 100 / (1 + rs)).iloc[-1]), 1) if len(cl_l) >= 15 else None
+        sma = f"{((p - float(cl_l.rolling(200).mean().iloc[-1])) / float(cl_l.rolling(200).mean().iloc[-1]) * 100):+.2f}%" if len(cl_l) >= 200 else ""
         try: inf = tk.info or {}
         except Exception: inf = {}
         m = str(inf.get("currency") or getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
@@ -87,11 +85,9 @@ def info_live(sym):
     except Exception: return None
 
 def open_xtb(df):
-    df = cur_xtb(df)
-    op = df[df["_tip_raport"] == "XTB Open"].copy() if not df.empty and "_tip_raport" in df.columns else pd.DataFrame()
+    df = cur_xtb(df); op = df[df["_tip_raport"] == "XTB Open"].copy() if not df.empty and "_tip_raport" in df.columns else pd.DataFrame()
     if op.empty: return op
-    op["v"] = num(op["Volume"])
-    op["pr"] = num(op["Open price"]) if "Open price" in op.columns else (num(op["Open Price"]) if "Open Price" in op.columns else 0.0)
+    op["v"] = num(op["Volume"]); op["pr"] = num(op["Open price"]) if "Open price" in op.columns else (num(op["Open Price"]) if "Open Price" in op.columns else 0.0)
     op["pu"] = (num(op["Value"]) - num(op["Net Profit"])).clip(lower=0) if ("Value" in op.columns and "Net Profit" in op.columns) else 0.0
     return op[op["v"] > 0]
 
@@ -99,25 +95,21 @@ def open_xtb(df):
 def tbl_xtb(df):
     df = cur_xtb(df); op = open_xtb(df)
     if op.empty: return pd.DataFrame()
-    divs = {}
-    if not df.empty and "_tip_raport" in df.columns:
-        cx = df[df["_tip_raport"] == "XTB Cash"]
-        for _, r in cx[cx["Type"].astype(str).str.lower().str.contains("divident|dividend|withholding")].iterrows():
-            k = str(r.get("Comment", "")).upper().split()[0] if str(r.get("Comment", "")).split() else ""
-            if k: divs[k] = divs.get(k, 0.0) + (pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
+    divs = {str(r.get("Comment","")).upper().split()[0]: 0.0 for _, r in df[df["_tip_raport"]=="XTB Cash"].iterrows() if "divid" in str(r["Type"]).lower() or "withholding" in str(r["Type"]).lower()} if "_tip_raport" in df.columns else {}
+    for _, r in (df[df["_tip_raport"]=="XTB Cash"] if "_tip_raport" in df.columns else pd.DataFrame()).iterrows():
+        if ("divid" in str(r["Type"]).lower() or "withholding" in str(r["Type"]).lower()) and str(r.get("Comment","")).split():
+            k = str(r["Comment"]).upper().split()[0]; divs[k] = divs.get(k, 0.0) + (pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
     c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
     c_in = next((c for c in op.columns if "instrument" in str(c).lower()), None)
-    dts = [c for c in op.columns if "open time" in str(c).lower()]
-    fx, rows = fx_live(), []
+    dts = [c for c in op.columns if "open time" in str(c).lower()]; fx, rows = fx_live(), []
     for sym, g in op.groupby(c_tk, sort=False):
         ss = str(sym).strip(); yfs = yf_sym(ss); act = float(g["v"].sum()); pm = float((g["v"] * g["pr"]).sum() / act)
         dl = info_live(yfs) or {"nume": yfs, "sec": "Acțiuni", "mon": "GBP" if ss.upper().endswith(".UK") else ("USD" if ss.upper().endswith(".US") else "EUR"), "p": pm, "rsi": None, "sma": "", "div": 0.0}
         if ss.upper().endswith(".UK") and dl["mon"] == "GBP" and pm > dl["p"] * 20: pm /= 100.0
         ri = str(g[c_in].dropna().iloc[0]).strip() if (c_in and not g[c_in].dropna().empty) else ""
-        comp = ri if (ri and ri.lower() != "nan") else dl["nume"]
         inv = sum(float(r["pu"]) if r["pu"] > 0 else float(r["v"] * r["pr"]) * fx_ist(dl["mon"], next((r[c] for c in dts if pd.notna(r[c])), datetime.now())) for _, r in g.iterrows())
         pia = act * dl["p"] * fx.get(dl["mon"], 1.0); dv = max(0.0, divs.get(ss.upper(), 0.0)); da = act * dl["div"] * fx.get(dl["mon"], 1.0); prof = pia - inv
-        rows.append({"Tiker": yfs, "Companie": comp, "Sector": dl["sec"], "Acțiuni": round(act, 4), "Preț mediu": round(pm, 4 if pm < 5 else 2), "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"], "Preț curent": round(dl["p"], 4 if dl["p"] < 5 else 2), "Mon.": dl["mon"], "Valoare investită": round(inv, 2), "Valoare piață": round(pia, 2), "Divid.": round(dv, 2), "Divid. / an (Est.)": round(da, 2), "Div. %": f"{(dl['div']/dl['p']*100):.2f}%" if dl["p"] and dl["div"] else "", "YoC %": f"{(dl['div']/pm*100):.2f}%" if pm and dl["div"] else "", "Profit / Pierdere": round(prof, 2), "Rand. %": f"{(prof/inv*100):+.2f}%" if inv else "+0.00%", "_r": pia})
+        rows.append({"Tiker": yfs, "Companie": ri if (ri and ri.lower() != "nan") else dl["nume"], "Sector": dl["sec"], "Acțiuni": round(act, 4), "Preț mediu": round(pm, 4 if pm < 5 else 2), "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"], "Preț curent": round(dl["p"], 4 if dl["p"] < 5 else 2), "Mon.": dl["mon"], "Valoare investită": round(inv, 2), "Valoare piață": round(pia, 2), "Divid.": round(dv, 2), "Divid. / an (Est.)": round(da, 2), "Div. %": f"{(dl['div']/dl['p']*100):.2f}%" if dl["p"] and dl["div"] else "", "YoC %": f"{(dl['div']/pm*100):.2f}%" if pm and dl["div"] else "", "Profit / Pierdere": round(prof, 2), "Rand. %": f"{(prof/inv*100):+.2f}%" if inv else "+0.00%", "_r": pia})
     res = pd.DataFrame(rows)
     if not res.empty:
         tot = res["_r"].sum(); res["Pond. %"] = res["_r"].apply(lambda x: f"+{(x/tot*100):.2f}%" if tot else "+0.00%")
@@ -135,66 +127,45 @@ def tbl_div(df):
     if not op.empty:
         c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
         c_in = next((c for c in op.columns if "instrument" in str(c).lower()), None)
-        if c_in:
-            for _, r in op.iterrows():
-                k = str(r[c_tk]).strip().upper()
-                if k and k not in nmap and pd.notna(r[c_in]): nmap[k] = str(r[c_in]).strip()
-    luni = {1:"Ian", 2:"Feb", 3:"Mar", 4:"Apr", 5:"Mai", 6:"Iun", 7:"Iul", 8:"Aug", 9:"Sep", 10:"Oct", 11:"Noi", 12:"Dec"}
+        if c_in: nmap = {str(r[c_tk]).strip().upper(): str(r[c_in]).strip() for _, r in op.iterrows() if pd.notna(r[c_in])}
     grp, det = {}, {}
     for _, r in cx.iterrows():
-        comm = str(r.get("Comment", "")).strip(); raw_tk = str(r.get("Ticker", "")).strip().upper()
-        parts = [p for p in comm.split() if p.lower() != "corr"]
-        tk = raw_tk if (raw_tk and raw_tk != "NAN") else (parts[0].upper() if parts else "")
-        yfs = yf_sym(tk) if tk else ""; amt = float(pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
-        dt_s = str(r[c_dt]).strip() if (c_dt and pd.notna(r[c_dt])) else ""
-        if dt_s.lower() == "nan": dt_s = ""
+        comm = str(r.get("Comment", "")).strip(); raw_tk = str(r.get("Ticker", "")).strip().upper(); parts = [p for p in comm.split() if p.lower() != "corr"]
+        tk = raw_tk if (raw_tk and raw_tk != "NAN") else (parts[0].upper() if parts else ""); yfs = yf_sym(tk) if tk else ""
+        amt = float(pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
+        dt_s = str(r[c_dt]).strip() if (c_dt and pd.notna(r[c_dt]) and str(r[c_dt]).lower() != "nan") else ""
         if tk not in nmap and yfs: dl = info_live(yfs); nmap[tk] = dl["nume"] if dl else yfs
-        grp.setdefault(yfs, {"Tiker": yfs, "Companie": nmap.get(tk, yfs), "Net (€)": 0.0}); grp[yfs]["Net (€)"] += amt
-        dt_p = pd.to_datetime(dt_s, errors="coerce")
-        zi_sort = dt_p.strftime("%Y-%m-%d") if pd.notna(dt_p) else (dt_s[:10] if dt_s else comm)
-        zi_fmt = f"{dt_p.day:02d} {luni[dt_p.month]} {dt_p.year}" if pd.notna(dt_p) else zi_sort
-        dk = (zi_sort, yfs)
-        det.setdefault(dk, {"_s": zi_sort, "_an": int(dt_p.year) if pd.notna(dt_p) else 0, "_lu": int(dt_p.month) if pd.notna(dt_p) else 0, "Data": zi_fmt, "Tiker": yfs, "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
-        if "withholding" in str(r["Type"]).lower() or amt < 0: det[dk]["Impozit (€)"] += amt
-        else: det[dk]["Brut (€)"] += amt
-        det[dk]["Net (€)"] += amt
-    r_sum = pd.DataFrame([{"Tiker": v["Tiker"], "Companie": v["Companie"], "Net (€)": round(v["Net (€)"], 2)} for v in grp.values()]).sort_values("Net (€)", ascending=False).reset_index(drop=True)
-    r_det = pd.DataFrame([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in item.items()} for item in det.values()])
-    if not r_det.empty: r_det = r_det.sort_values("_s", ascending=False).drop(columns=["_s"]).reset_index(drop=True)
-    return r_sum, r_det
-
-XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
+        grp.setdefault(yfs, {"Tiker": yfs, "Companie": nmap.get(tk, yfs), "Net (€)": 0.0})["Net (€)"] += amt
+        dt_p = pd.to_datetime(dt_s, errors="coerce"); zs = dt_p.strftime("%Y-%m-%d") if pd.notna(dt_p) else (dt_s[:10] if dt_s else comm)
+        zf = f"{dt_p.day:02d} {LUNI[dt_p.month]} {dt_p.year}" if pd.notna(dt_p) else zs; dk = (zs, yfs)
+        det.setdefault(dk, {"_s": zs, "_an": int(dt_p.year) if pd.notna(dt_p) else 0, "_lu": int(dt_p.month) if pd.notna(dt_p) else 0, "Data": zf, "Tiker": yfs, "Brut (€)": 0.0, "Impozit (€)": 0.0, "Net (€)": 0.0})
+        det[dk]["Impozit (€)" if ("withholding" in str(r["Type"]).lower() or amt < 0) else "Brut (€)"] += amt; det[dk]["Net (€)"] += amt
+    r_sum = pd.DataFrame([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in x.items()} for x in grp.values()]).sort_values("Net (€)", ascending=False).reset_index(drop=True)
+    r_det = pd.DataFrame([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in x.items()} for x in det.values()])
+    return r_sum, (r_det.sort_values("_s", ascending=False).drop(columns=["_s"]).reset_index(drop=True) if not r_det.empty else r_det)
 
 def fil_xtb(df_raw, tab):
     if tab == "Dividente": return tbl_div(df_raw)[0]
     t = tbl_xtb(df_raw)
     if t.empty or tab == "Active Totale": return t
-    op = open_xtb(df_raw)
-    c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1]) if not op.empty else None
-    cry_m = t["Tiker"].apply(lambda x: any(k in str(x).upper() for k in {"BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "LINK", "BTCE", "ETHE", "VBTC", "VETH", "21XB", "21XE"})) | t["Companie"].str.lower().str.contains("bitcoin|ethereum|crypto|solana")
-    etc_m = ~cry_m & (t["Companie"].str.upper().str.contains("ETC|PHYSICAL GOLD|PHYSICAL SILVER|SGLD|SSLN|PHAU|PHAG|4GLD|GOLD|SILVER|COMMODIT|WISDOMTREE PHYSICAL") | t["Tiker"].str.upper().isin(["SGLD.L", "SSLN.L", "PHAU.L", "PHAG.L", "4GLD.DE"]))
-    etf_m = ~cry_m & ~etc_m & ((t["Sector"] == "ETF") | t["Companie"].str.upper().str.contains("ETF|ETN|ISHARES|VANGUARD|INVESCO|WISDOMTREE|AMUNDI|XTRACKERS|SPDR"))
-    if tab == "Active crypto": return t[cry_m].reset_index(drop=True)
-    if tab == "ETC": return t[etc_m].reset_index(drop=True)
-    if tab == "ETF": return t[etf_m].reset_index(drop=True)
-    if tab == "Acțiuni": return t[~cry_m & ~etc_m & ~etf_m].reset_index(drop=True)
+    op = open_xtb(df_raw); c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1]) if not op.empty else None
+    cry = t["Tiker"].apply(lambda x: any(k in str(x).upper() for k in {"BTC","ETH","SOL","XRP","ADA","DOT","LINK","BTCE","ETHE","VBTC","VETH","21XB","21XE"})) | t["Companie"].str.lower().str.contains("bitcoin|ethereum|crypto|solana")
+    etc = ~cry & (t["Companie"].str.upper().str.contains("ETC|PHYSICAL GOLD|PHYSICAL SILVER|SGLD|SSLN|PHAU|PHAG|4GLD|GOLD|SILVER|COMMODIT|WISDOMTREE PHYSICAL") | t["Tiker"].str.upper().isin(["SGLD.L","SSLN.L","PHAU.L","PHAG.L","4GLD.DE"]))
+    etf = ~cry & ~etc & ((t["Sector"] == "ETF") | t["Companie"].str.upper().str.contains("ETF|ETN|ISHARES|VANGUARD|INVESCO|WISDOMTREE|AMUNDI|XTRACKERS|SPDR"))
+    if tab in ("Active crypto", "ETC", "ETF", "Acțiuni"): return t[{"Active crypto": cry, "ETC": etc, "ETF": etf, "Acțiuni": ~cry & ~etc & ~etf}[tab]].reset_index(drop=True)
     if tab == "Plan Investitii" and not op.empty and c_tk:
         c_cm = next((c for c in op.columns if "comment" in str(c).lower() or "plan" in str(c).lower()), None)
         return t[t["Tiker"].isin({yf_sym(str(r[c_tk]).strip()) for _, r in op.iterrows() if "plan" in str(r.get(c_cm, "")).lower()})].reset_index(drop=True) if c_cm else t.iloc[0:0]
     if tab == "Urmareste":
-        wl = st.session_state.get("watchlist", [])
-        if not wl: return pd.DataFrame(columns=["Tiker", "Companie", "Preț curent", "Mon.", "RSI (14)", "vs SMA 200 %"])
-        rows = []
-        for s in wl:
-            yfs = yf_sym(s); dl = info_live(yfs)
-            if dl: rows.append({"Tiker": yfs, "Companie": dl["nume"], "Preț curent": round(dl["p"], 4 if dl["p"] < 5 else 2), "Mon.": dl["mon"], "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"]})
-        return pd.DataFrame(rows)
+        rows = [{"Tiker": yf_sym(s), "Companie": dl["nume"], "Preț curent": round(dl["p"], 4 if dl["p"] < 5 else 2), "Mon.": dl["mon"], "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"]} for s in st.session_state.get("watchlist", []) if (dl := info_live(yf_sym(s)))]
+        return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["Tiker", "Companie", "Preț curent", "Mon.", "RSI (14)", "vs SMA 200 %"])
     return t
 
 def prep_kr(df):
+    if df.empty: return df
     df = df.drop_duplicates("txid", keep="last").copy() if "txid" in df.columns else df.copy()
     df["amt"] = num(df["amount"]); df["fee_n"] = num(df["fee"]) if "fee" in df.columns else 0.0
-    df["mon"] = df["asset"].astype(str).str.upper().str.strip().str.replace(".F", "", regex=False).str.replace(".S", "", regex=False).replace({"XXBT": "BTC", "XBT": "BTC", "XETH": "ETH", "XXRP": "XRP", "ZEUR": "EUR"})
+    df["mon"] = df["asset"].astype(str).str.upper().str.strip().str.replace(".F","",regex=False).str.replace(".S","",regex=False).replace({"XXBT":"BTC","XBT":"BTC","XETH":"ETH","XXRP":"XRP","ZEUR":"EUR"})
     return df
 
 @st.cache_data(ttl=55)
@@ -214,11 +185,10 @@ def tbl_kraken(df):
                     if c > 0: stoc[m]["c"] += c; stoc[m]["v"] += abs(en)
                     elif c < 0 and stoc[m]["c"] > 0: p = min(1.0, abs(c) / stoc[m]["c"]); stoc[m]["v"] *= (1.0 - p); stoc[m]["c"] = max(0.0, stoc[m]["c"] + c)
     for m, ec in earn.items(): stoc.setdefault(m, {"c": 0.0, "v": 0.0}); stoc[m]["c"] += ec
-    nm = {"BTC": "Bitcoin EUR", "ETH": "Ethereum EUR", "SOL": "Solana EUR", "XRP": "XRP EUR", "ADA": "Cardano EUR", "DOT": "Polkadot EUR", "LINK": "Chainlink EUR"}
-    rows = []
+    nm, rows = {"BTC":"Bitcoin EUR","ETH":"Ethereum EUR","SOL":"Solana EUR","XRP":"XRP EUR"}, []
     for m, inf in stoc.items():
         if inf["c"] <= 1e-5: continue
-        tk = f"{m}-EUR"; dl = info_live(tk) or {"nume": nm.get(m, f"{m} EUR"), "p": 0.0, "rsi": None, "sma": ""}
+        tk = f"{m}-EUR"; dl = info_live(tk) or {"p": 0.0, "rsi": None, "sma": ""}
         pc, ci, cc = dl["p"], inf["v"], max(0.0, inf["c"] - earn.get(m, 0.0)); pm = (ci / cc) if cc > 0 else 0.0; vp = inf["c"] * pc; pr = vp - ci
         rows.append({"Tiker": tk, "Monedă / Activ": nm.get(m, f"{m} EUR"), "Cantit.": round(inf["c"], 6), "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"], "Preț mediu": round(pm, 4 if pm < 5 else 2), "Preț curent": round(pc, 4 if pc < 5 else 2), "Valoare investită": round(ci, 2), "Valoare piață": round(vp, 2), "Recomp. Earn": round(earn.get(m, 0.0), 4), "Profit / Pierdere": round(pr, 2), "Rand. %": f"{(pr/ci*100):+.2f}%" if ci > 0 else "+0.00%", "_r": vp})
     res = pd.DataFrame(rows)
@@ -226,13 +196,6 @@ def tbl_kraken(df):
         tot = res["_r"].sum(); res["Pond. %"] = res["_r"].apply(lambda x: f"+{(x/tot*100):.2f}%" if tot > 0 else "+0.00%")
         res = res.sort_values("_r", ascending=False).drop(columns=["_r"]).reset_index(drop=True)
     return res
-
-KR_TABS = ["Portofoliu", "BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR", "Depunere"]
-LUNI = {1:"Ian", 2:"Feb", 3:"Mar", 4:"Apr", 5:"Mai", 6:"Iun", 7:"Iul", 8:"Aug", 9:"Sep", 10:"Oct", 11:"Noi", 12:"Dec"}
-
-def fmt_dt(raw):
-    p = pd.to_datetime(str(raw), errors="coerce")
-    return (p.strftime("%Y-%m-%d %H:%M"), f"{p.day:02d} {LUNI[p.month]} {p.year}") if pd.notna(p) else (str(raw), str(raw)[:10])
 
 @st.cache_data(ttl=55)
 def tbl_kraken_ist(df, pair):
@@ -246,7 +209,7 @@ def tbl_kraken_ist(df, pair):
                 cant = float(cr["amt"].sum()); ev = abs(float(er["amt"].sum())) if not er.empty else 0.0; fv = float(er["fee_n"].sum()) if not er.empty else float(cr["fee_n"].sum())
                 zs, zf = fmt_dt(cr["time"].iloc[0] if "time" in cr.columns else ""); pr = (ev / abs(cant)) if abs(cant) > 0 else 0.0
                 rows.append({"_s": zs, "Data": zf, "Tip": "Cumpărare" if cant > 0 else "Vânzare", "Cantitate": round(abs(cant), 6), "Preț (€)": round(pr, 4 if pr < 5 else 2), "Taxă (€)": round(fv, 2), "Total (€)": round(ev + fv if cant > 0 else ev - fv, 2)})
-    dl = info_live(pair); pc = dl["p"] if dl else 0.0
+    pc = (info_live(pair) or {}).get("p", 0.0)
     for _, r in df[(df["type"].astype(str).str.lower().isin(["staking", "earn", "reward"])) & (df["mon"] == mt) & (df["amt"] > 0)].iterrows():
         zs, zf = fmt_dt(r.get("time", "")); cr = float(r["amt"])
         rows.append({"_s": zs, "Data": zf, "Tip": "Recompensă Earn", "Cantitate": round(cr, 6), "Preț (€)": round(pc, 4 if pc < 5 else 2), "Taxă (€)": 0.0, "Total (€)": round(cr * pc, 2)})
@@ -256,8 +219,8 @@ def tbl_kraken_ist(df, pair):
 @st.cache_data(ttl=55)
 def tbl_kraken_dep(df):
     if df.empty or "type" not in df.columns: return pd.DataFrame()
-    df = prep_kr(df); deps = df[(df["type"].astype(str).str.lower() == "deposit") & (df["amt"] > 0)]; rows = []
-    for _, r in deps.iterrows():
+    df = prep_kr(df); rows = []
+    for _, r in df[(df["type"].astype(str).str.lower() == "deposit") & (df["amt"] > 0)].iterrows():
         m, cant, fee = r["mon"], float(r["amt"]), float(r["fee_n"]); zs, zf = fmt_dt(r.get("time", ""))
         ve = (cant - fee) if m == "EUR" else cant * ((info_live(f"{m}-EUR") or {}).get("p", 0.0))
         rows.append({"_s": zs, "Data": zf, "Tip": "Depunere EUR" if m == "EUR" else f"Transfer {m}", "Activ": m, "Cantitate": round(cant, 2 if m == "EUR" else 6), "Taxă (€)": round(fee, 2), "Valoare (€)": round(ve, 2)})
@@ -265,13 +228,13 @@ def tbl_kraken_dep(df):
     return res.sort_values("_s", ascending=False).drop(columns=["_s"]).reset_index(drop=True) if not res.empty else res
 
 @st.cache_data(ttl=55)
-def spark_7d(pairs_t):
+def spark_7d(pairs):
     out = {}
     try:
-        raw = yf.download(list(pairs_t), period="7d", interval="1h", group_by="ticker", progress=False, threads=True)
-        for p in pairs_t:
+        raw = yf.download(list(pairs), period="7d", interval="1h", group_by="ticker", progress=False, threads=True)
+        for p in pairs:
             try:
-                cl = raw[p]["Close"].dropna() if len(pairs_t) > 1 else raw["Close"].dropna()
+                cl = raw[p]["Close"].dropna()
                 if len(cl) >= 2:
                     v = cl.values.tolist(); mn, mx = min(v), max(v); rng = (mx - mn) or 1.0
                     out[p] = {"pts": " ".join(f"{i*(100/(len(v)-1)):.1f},{26-((x-mn)/rng)*22:.1f}" for i, x in enumerate(v)), "chg": (v[-1] - v[0]) / v[0] * 100}
@@ -286,11 +249,12 @@ def kraken_cards_html(dk):
     for p in pairs:
         row = tk_df[tk_df["Tiker"] == p].iloc[0] if (not tk_df.empty and p in tk_df["Tiker"].values) else None
         dl = info_live(p) or {"p": 0.0, "rsi": None, "sma": ""}
-        pc = float(row["Preț curent"]) if row is not None else dl["p"]; pm = float(row["Preț mediu"]) if row is not None else 0.0
-        cant = float(row["Cantit."]) if row is not None else 0.0; val = float(row["Valoare piață"]) if row is not None else 0.0; prof = float(row["Profit / Pierdere"]) if row is not None else 0.0
-        rsi = row["RSI (14)"] if row is not None else dl["rsi"]; sma = row["vs SMA 200 %"] if row is not None else dl["sma"]
+        pc, pm = (float(row["Preț curent"]), float(row["Preț mediu"])) if row is not None else (dl["p"], 0.0)
+        cant, val, prof = (float(row["Cantit."]), float(row["Valoare piață"]), float(row["Profit / Pierdere"])) if row is not None else (0.0, 0.0, 0.0)
+        rsi, sma = (row["RSI (14)"], row["vs SMA 200 %"]) if row is not None else (dl["rsi"], dl["sma"])
         pond = (val / tot * 100) if tot > 0 else 0.0; sp = sp_m.get(p, {"pts": "0,14 100,14", "chg": 0.0})
-        cc = "#34d399" if sp["chg"] >= 0 else "#f87171"; cp = "#34d399" if prof >= 0 else "#f87171"; cr = "#34d399" if (rsi is not None and rsi < 30) else ("#f87171" if (rsi is not None and rsi > 70) else "#93c5fd")
+        cc, cp = "#34d399" if sp["chg"] >= 0 else "#f87171", "#34d399" if prof >= 0 else "#f87171"
+        cr = "#34d399" if (rsi is not None and rsi < 30) else ("#f87171" if (rsi is not None and rsi > 70) else "#93c5fd")
         p_fmt = f"{pc:,.4f}" if pc < 5 else f"{pc:,.2f}"
         pm_fmt = f"{pm:,.4f}" if (0 < pm < 5) else f"{pm:,.2f}"
         rsi_txt = f"{rsi:.1f}" if rsi is not None else "—"
@@ -300,8 +264,7 @@ def kraken_cards_html(dk):
 @st.cache_data(ttl=55)
 def idx_html(tk, nm):
     try:
-        tk_o = yf.Ticker(tk); c = tk_o.history(period="5d")["Close"]; p_live = getattr(tk_o.fast_info, "last_price", None)
-        lp = float(p_live) if (p_live and p_live > 0) else float(c.iloc[-1]); p = (lp - c.iloc[-2]) / c.iloc[-2] * 100
+        tk_o = yf.Ticker(tk); c = tk_o.history(period="5d")["Close"]; lp = float(getattr(tk_o.fast_info, "last_price", None) or c.iloc[-1]); p = (lp - c.iloc[-2]) / c.iloc[-2] * 100
         return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>{lp:,.2f}</div><div class='pct' style='color:{'#10b981' if p>=0 else '#ef4444'}'>{'▲' if p>=0 else '▼'} {p:+.2f}%</div></div>"
     except Exception: return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
@@ -312,9 +275,9 @@ def refresh_live():
 def header_live():
     now = time.time()
     if "t0" not in st.session_state or (now - st.session_state.t0) >= 59.0: st.session_state.t0 = now; refresh_live()
-    el = max(0.0, min(59.9, now - st.session_state.t0)); es, us = datetime.now(ZoneInfo("Europe/Madrid")), datetime.now(ZoneInfo("America/New_York"))
+    el = max(0.0, min(59.9, now - st.session_state.t0)); utc = datetime.now(timezone.utc); es, us = utc + timedelta(hours=1), utc - timedelta(hours=5)
     st_f = lambda a, b: "<span class='st-red'>● ÎNCHIS</span>" if es.weekday() >= 5 else ("<span class='st-yel'>● AȘTEPT</span>" if es.hour*60+es.minute < a else ("<span class='st-grn'>● DESCHIS</span>" if es.hour*60+es.minute <= b else "<span class='st-red'>● ÎNCHIS</span>"))
-    dx = cur_xtb(gh_get("date_xtb.csv")[0]); dk = prep_kr(gh_get("date_kraken.csv")[0]) if not gh_get("date_kraken.csv")[0].empty else pd.DataFrame()
+    dx, dk = cur_xtb(gh_get("date_xtb.csv")[0]), prep_kr(gh_get("date_kraken.csv")[0])
     cx = dx[dx["_tip_raport"] == "XTB Cash"] if (not dx.empty and "_tip_raport" in dx.columns) else pd.DataFrame()
     tc = cx["Type"].astype(str).str.lower() if not cx.empty else pd.Series(dtype=str)
     dep_x = float(num(cx[tc.str.contains("deposit")]["Amount"]).clip(lower=0).sum()) if not cx.empty else 0.0
