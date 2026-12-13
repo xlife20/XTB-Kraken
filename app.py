@@ -105,9 +105,11 @@ def tbl_xtb(df):
     df = cur_xtb(df); op = open_xtb(df)
     if op.empty: return pd.DataFrame()
     divs = {}
-    for _, r in df[(df["_tip_raport"] == "XTB Cash") & (df["Type"].astype(str).str.lower().str.contains("divident|dividend|withholding"))].iterrows():
-        k = str(r.get("Comment", "")).upper().split()[0] if str(r.get("Comment", "")).split() else ""
-        if k: divs[k] = divs.get(k, 0.0) + (pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
+    if not df.empty and "_tip_raport" in df.columns:
+        cx = df[df["_tip_raport"] == "XTB Cash"]
+        for _, r in cx[cx["Type"].astype(str).str.lower().str.contains("divident|dividend|withholding")].iterrows():
+            k = str(r.get("Comment", "")).upper().split()[0] if str(r.get("Comment", "")).split() else ""
+            if k: divs[k] = divs.get(k, 0.0) + (pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
     c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
     c_in = next((c for c in op.columns if "instrument" in str(c).lower()), None)
     dts = [c for c in op.columns if "open time" in str(c).lower()]
@@ -156,6 +158,40 @@ def tbl_div(df):
         rows.append({"Data": dt_s, "Tiker": yf_sym(tk) if tk else "", "Companie": nmap.get(tk, comm), "Tip": tip, "Suma (€)": round(amt, 2)})
     res = pd.DataFrame(rows)
     return res.sort_values("Data", ascending=False).reset_index(drop=True) if not res.empty else res
+
+XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
+
+def fil_xtb(df_raw, tab):
+    if tab == "Dividente": return tbl_div(df_raw)
+    t = tbl_xtb(df_raw)
+    if t.empty or tab == "Active Totale": return t
+    op = open_xtb(df_raw)
+    c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1]) if not op.empty else None
+    crypto_set = {"BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "LINK", "BTCE", "ETHE", "VBTC", "VETH", "21XB", "21XE"}
+    etc_kw = "ETC|PHYSICAL GOLD|PHYSICAL SILVER|SGLD|SSLN|PHAU|PHAG|4GLD|GOLD|SILVER|COMMODIT|WISDOMTREE PHYSICAL"
+    etf_kw = "ETF|ETN|ISHARES|VANGUARD|INVESCO|WISDOMTREE|AMUNDI|XTRACKERS|SPDR"
+    cry_m = t["Tiker"].apply(lambda x: any(k in str(x).upper() for k in crypto_set)) | t["Companie"].str.lower().str.contains("bitcoin|ethereum|crypto|solana")
+    etc_m = ~cry_m & (t["Companie"].str.upper().str.contains(etc_kw) | t["Tiker"].str.upper().isin(["SGLD.L", "SSLN.L", "PHAU.L", "PHAG.L", "4GLD.DE"]))
+    etf_m = ~cry_m & ~etc_m & ((t["Sector"] == "ETF") | t["Companie"].str.upper().str.contains(etf_kw))
+    if tab == "Active crypto": return t[cry_m].reset_index(drop=True)
+    if tab == "ETC": return t[etc_m].reset_index(drop=True)
+    if tab == "ETF": return t[etf_m].reset_index(drop=True)
+    if tab == "Acțiuni": return t[~cry_m & ~etc_m & ~etf_m].reset_index(drop=True)
+    if tab == "Plan Investitii" and not op.empty and c_tk:
+        c_cm = next((c for c in op.columns if "comment" in str(c).lower() or "plan" in str(c).lower()), None)
+        if c_cm:
+            p_tks = {yf_sym(str(r[c_tk]).strip()) for _, r in op.iterrows() if "plan" in str(r.get(c_cm, "")).lower()}
+            return t[t["Tiker"].isin(p_tks)].reset_index(drop=True)
+        return t.iloc[0:0]
+    if tab == "Urmareste":
+        wl = st.session_state.get("watchlist", [])
+        if not wl: return pd.DataFrame(columns=["Tiker", "Companie", "Preț curent", "Mon.", "RSI (14)", "vs SMA 200 %"])
+        rows = []
+        for s in wl:
+            yfs = yf_sym(s); dl = info_live(yfs)
+            if dl: rows.append({"Tiker": yfs, "Companie": dl["nume"], "Preț curent": round(dl["p"], 4 if dl["p"] < 5 else 2), "Mon.": dl["mon"], "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"]})
+        return pd.DataFrame(rows)
+    return t
 
 @st.cache_data(ttl=55)
 def tbl_kraken(df):
@@ -237,7 +273,7 @@ def header_live():
         vd, vr, vi, vp = dep_x + dep_k, ret_x + ret_k, inv_x + inv_k, px + pk
         ch = f"{box('Depozit','XTB + Kraken',vd)}{box('Retragere','XTB + Kraken',vr,'#f87171','-' if vr>0 else '')}{box('Investit','XTB + Kraken',vi)}{box('Profit','XTB + Kraken',vp,'#34d399' if vp>=0 else '#f87171','+' if vp>0 else '')}"
     uid = int(st.session_state.t0 * 1000)
-    css = f"<style>.stApp{{background:#0b111e;color:#f1f5f9;}}.block-container{{padding:0.6rem 1rem!important;max-width:100%!important;}}header[data-testid='stHeader']{{background:transparent;pointer-events:none;}}header[data-testid='stHeader'] *{{pointer-events:auto;}}.wrap{{display:flex;align-items:stretch;gap:5px;width:calc(100% - 175px);font-family:'Segoe UI',sans-serif;margin-bottom:4px;}}.idx,.box,.stat{{background:#132238;border:1px solid #26436c;border-radius:4px;padding:3px 6px;white-space:nowrap;display:flex;flex-direction:column;justify-content:center;box-sizing:border-box;}}.idx{{flex:0 0 68px;text-align:center;}}.box{{flex:0 0 auto;}}.stat{{flex:1 1 0;min-width:0;text-align:center;}}.lbl{{font-size:4.25px;font-weight:600;color:#93c5fd;line-height:1.1;}}.val{{font-size:5.5px;font-weight:700;margin:1px 0;line-height:1.1;}}.pct{{font-size:4.5px;font-weight:600;line-height:1.1;}}.hdr{{border-bottom:1px solid #1e3a5f;padding-bottom:1px;margin-bottom:1px;font-size:4.5px;font-weight:600;color:#cbd5e1;text-align:center;}}.row{{display:flex;justify-content:space-between;gap:6px;font-size:4.75px;padding:0.5px 0;}}.st-grn{{color:#34d399;font-weight:600;}}.st-red{{color:#f87171;font-weight:600;}}.st-yel{{color:#fbbf24;font-weight:600;}}.prog-bg{{width:calc(100% - 175px);height:2px;background:#1e293b;border-radius:2px;overflow:hidden;margin-bottom:8px;}}.prog-bar-{uid}{{height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#34d399);animation:load60-{uid} 60s linear -{el:.2f}s forwards;}}@keyframes load60-{uid}{{from{{width:0%;}}to{{width:100%;}}}}div.stButton>button{{background:#132238;color:#93c5fd;border:1px solid #26436c;border-radius:6px;font-size:12px;padding:4px 12px;}}button[kind='primary'],button[kind='primary'] *{{color:#facc15!important;border-color:#facc15!important;background:#132238!important;}}div.stButton>button[kind='tertiary'],div.stButton>button[kind='tertiary']:hover,div.stButton>button[kind='tertiary']:focus{{background:transparent!important;border:none!important;box-shadow:none!important;padding:0!important;min-height:0!important;height:auto!important;line-height:1.1!important;margin:-6px 0 -8px 2px!important;}}div.stButton>button[kind='tertiary'] p{{color:#f1f5f9!important;font-size:12px!important;font-weight:600!important;margin:0!important;}}div.stButton>button[kind='tertiary'] p::first-letter{{color:{'#facc15' if st.session_state.get('div_view') else '#94a3b8'}!important;font-size:14px!important;}}</style>"
+    css = f"<style>.stApp{{background:#0b111e;color:#f1f5f9;}}.block-container{{padding:0.6rem 1rem!important;max-width:100%!important;}}header[data-testid='stHeader']{{background:transparent;pointer-events:none;}}header[data-testid='stHeader'] *{{pointer-events:auto;}}.wrap{{display:flex;align-items:stretch;gap:5px;width:calc(100% - 175px);font-family:'Segoe UI',sans-serif;margin-bottom:4px;}}.idx,.box,.stat{{background:#132238;border:1px solid #26436c;border-radius:4px;padding:3px 6px;white-space:nowrap;display:flex;flex-direction:column;justify-content:center;box-sizing:border-box;}}.idx{{flex:0 0 68px;text-align:center;}}.box{{flex:0 0 auto;}}.stat{{flex:1 1 0;min-width:0;text-align:center;}}.lbl{{font-size:4.25px;font-weight:600;color:#93c5fd;line-height:1.1;}}.val{{font-size:5.5px;font-weight:700;margin:1px 0;line-height:1.1;}}.pct{{font-size:4.5px;font-weight:600;line-height:1.1;}}.hdr{{border-bottom:1px solid #1e3a5f;padding-bottom:1px;margin-bottom:1px;font-size:4.5px;font-weight:600;color:#cbd5e1;text-align:center;}}.row{{display:flex;justify-content:space-between;gap:6px;font-size:4.75px;padding:0.5px 0;}}.st-grn{{color:#34d399;font-weight:600;}}.st-red{{color:#f87171;font-weight:600;}}.st-yel{{color:#fbbf24;font-weight:600;}}.prog-bg{{width:calc(100% - 175px);height:2px;background:#1e293b;border-radius:2px;overflow:hidden;margin-bottom:8px;}}.prog-bar-{uid}{{height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#34d399);animation:load60-{uid} 60s linear -{el:.2f}s forwards;}}@keyframes load60-{uid}{{from{{width:0%;}}to{{width:100%;}}}}div.stButton>button{{background:#132238;color:#93c5fd;border:1px solid #26436c;border-radius:6px;font-size:12px;padding:4px 12px;}}button[kind='primary'],button[kind='primary'] *{{color:#facc15!important;border-color:#facc15!important;background:#132238!important;}}div.stButton>button[kind='tertiary'],div.stButton>button[kind='tertiary']:hover,div.stButton>button[kind='tertiary']:focus{{background:transparent!important;border:none!important;box-shadow:none!important;padding:0!important;min-height:0!important;height:auto!important;line-height:1.1!important;margin:-6px 0 -8px 2px!important;}}div.stButton>button[kind='tertiary'] p{{color:#f1f5f9!important;font-size:11px!important;font-weight:600!important;margin:0!important;white-space:nowrap!important;}}div.stButton>button[kind='tertiary'] p::first-letter{{color:#facc15!important;font-size:13px!important;}}</style>"
     st.markdown(f"{css}<div class='wrap'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}<div class='box'><div class='hdr'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div class='row'><span>🇺🇸 Wall Street:</span>{st_f(930,1320)}</div><div class='row'><span>🇪🇺 Europa / Madrid:</span>{st_f(540,1050)}</div><div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div></div>{ch}</div><div class='prog-bg'><div class='prog-bar-{uid}'></div></div>", unsafe_allow_html=True)
 
 def importa(fisiere):
@@ -279,14 +315,14 @@ def importa(fisiere):
 
 def toggle(k):
     st.session_state[k] = not st.session_state.get(k, False)
-    if k == "b1" and not st.session_state.b1: st.session_state.div_view = False
+    if k == "b1" and st.session_state.b1: st.session_state.xtb_tab = "Active Totale"
     if k in ("b1", "b2", "b3") and st.session_state[k]:
         refresh_live()
         st.session_state.t0 = time.time()
         for x in ("b1", "b2", "b3"):
             if x != k: st.session_state[x] = False
 
-for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("div_view", False)]: st.session_state.setdefault(k, v)
+for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", "Active Totale"), ("watchlist", [])]: st.session_state.setdefault(k, v)
 header_live()
 
 btns = [("Portofoliu XTB", "b1"), ("Kraken", "b2"), ("Recomandat XTB", "b3"), ("⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere"), "imp")]
@@ -307,9 +343,21 @@ if st.session_state.imp:
 
 HR = "<hr style='border:none;border-top:2px solid #fff;margin:6px 0 12px 0;'>"
 if st.session_state.b1:
-    st.button("★ Dividente" if st.session_state.div_view else "☆ Dividente", key="btn_div", type="tertiary", on_click=toggle, args=("div_view",))
-    st.markdown(HR, unsafe_allow_html=True); dx, _ = gh_get("date_xtb.csv")
-    if not dx.empty: st.dataframe(tbl_div(dx) if st.session_state.div_view else tbl_xtb(dx), use_container_width=True, hide_index=True)
+    cur_t = st.session_state.get("xtb_tab", "Active Totale")
+    for col_t, tb in zip(st.columns(len(XTB_TABS)), XTB_TABS):
+        with col_t:
+            st.button(f"{'★' if cur_t == tb else '☆'} {tb}", key=f"xtb_t_{tb}", type="tertiary", on_click=lambda t=tb: st.session_state.update(xtb_tab=t))
+    st.markdown(HR, unsafe_allow_html=True)
+    if cur_t == "Urmareste":
+        c_in1, c_in2 = st.columns([4, 1])
+        with c_in1: nk = st.text_input("Adaugă tiker:", key="wl_in", label_visibility="collapsed", placeholder="Adaugă tiker la Urmărește (ex: AAPL.US, NVDA.US)...")
+        with c_in2:
+            if st.button("➕ Adaugă", use_container_width=True) and nk.strip():
+                if nk.strip().upper() not in st.session_state.watchlist: st.session_state.watchlist.append(nk.strip().upper())
+                st.rerun()
+    dx, _ = gh_get("date_xtb.csv")
+    if not dx.empty or cur_t == "Urmareste":
+        st.dataframe(fil_xtb(dx, cur_t), use_container_width=True, hide_index=True)
 if st.session_state.b2:
     st.markdown(HR, unsafe_allow_html=True); dk, _ = gh_get("date_kraken.csv")
     if not dk.empty: st.dataframe(tbl_kraken(dk), use_container_width=True, hide_index=True)
