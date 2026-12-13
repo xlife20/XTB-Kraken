@@ -118,6 +118,33 @@ def tbl_xtb(df):
     return res
 
 @st.cache_data(ttl=300)
+def tbl_div(df):
+    df = cur_xtb(df)
+    if df.empty or "_tip_raport" not in df.columns: return pd.DataFrame()
+    cx = df[(df["_tip_raport"] == "XTB Cash") & (df["Type"].astype(str).str.lower().str.contains("divident|dividend|withholding"))].copy()
+    if cx.empty: return pd.DataFrame()
+    c_dt = next((c for c in cx.columns if "time" in str(c).lower() or "date" in str(c).lower()), None)
+    op = open_xtb(df)
+    nmap = {}
+    if not op.empty:
+        c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
+        c_in = next((c for c in op.columns if "instrument" in str(c).lower()), None)
+        if c_in:
+            for _, r in op.iterrows():
+                k = str(r[c_tk]).strip().upper()
+                if k and k not in nmap and pd.notna(r[c_in]): nmap[k] = str(r[c_in]).strip()
+    rows = []
+    for _, r in cx.iterrows():
+        comm = str(r.get("Comment", "")).strip()
+        tk = comm.split()[0].upper() if comm.split() else ""
+        amt = float(pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
+        tip = "Impozit reținut" if "withholding" in str(r["Type"]).lower() else "Dividend"
+        dt_s = str(r[c_dt]).strip() if (c_dt and pd.notna(r[c_dt])) else ""
+        rows.append({"Data": dt_s, "Tiker": yf_sym(tk) if tk else "", "Companie": nmap.get(tk, comm), "Tip": tip, "Suma (€)": round(amt, 2)})
+    res = pd.DataFrame(rows)
+    return res.sort_values("Data", ascending=False).reset_index(drop=True) if not res.empty else res
+
+@st.cache_data(ttl=300)
 def tbl_kraken(df):
     if df.empty or "type" not in df.columns: return pd.DataFrame()
     if "txid" in df.columns: df = df.drop_duplicates("txid", keep="last").copy()
@@ -157,8 +184,7 @@ def idx_html(tk, nm):
     try:
         c = yf.Ticker(tk).history(period="5d")["Close"]; p = (c.iloc[-1] - c.iloc[-2]) / c.iloc[-2] * 100
         return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>{c.iloc[-1]:,.2f}</div><div class='pct' style='color:{'#10b981' if p>=0 else '#ef4444'}'>{'▲' if p>=0 else '▼'} {p:+.2f}%</div></div>"
-    except Exception:
-        return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
+    except Exception: return f"<div class='idx'><div class='lbl'>{nm}</div><div class='val'>—</div><div class='pct'>N/A</div></div>"
 
 @st.fragment(run_every=60)
 def header_live():
@@ -167,8 +193,7 @@ def header_live():
     el = max(0.0, min(59.9, now - st.session_state.t0))
     es, us = datetime.now(ZoneInfo("Europe/Madrid")), datetime.now(ZoneInfo("America/New_York"))
     st_f = lambda a, b: "<span class='st-red'>● ÎNCHIS</span>" if es.weekday() >= 5 else ("<span class='st-yel'>● AȘTEPT</span>" if es.hour*60+es.minute < a else ("<span class='st-grn'>● DESCHIS</span>" if es.hour*60+es.minute <= b else "<span class='st-red'>● ÎNCHIS</span>"))
-    dx, _ = gh_get("date_xtb.csv"); dx = cur_xtb(dx)
-    dk, _ = gh_get("date_kraken.csv")
+    dx = cur_xtb(gh_get("date_xtb.csv")[0]); dk = gh_get("date_kraken.csv")[0]
     if not dk.empty and "txid" in dk.columns: dk = dk.drop_duplicates("txid", keep="last")
     cx = dx[dx["_tip_raport"] == "XTB Cash"] if (not dx.empty and "_tip_raport" in dx.columns) else pd.DataFrame()
     tc = cx["Type"].astype(str).str.lower() if not cx.empty else pd.Series(dtype=str)
@@ -178,13 +203,7 @@ def header_live():
     dep_k = float(num(dk[(dk["type"].astype(str).str.lower() == "deposit") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).clip(lower=0).sum()) if not dk.empty else 0.0
     ret_k = float(abs(num(dk[(dk["type"].astype(str).str.lower() == "withdrawal") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
     op, fx = open_xtb(dx), fx_live()
-    inv_x = 0.0
-    if not op.empty:
-        if op["pu"].sum() > 0: inv_x = float(op["pu"].sum())
-        else:
-            c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
-            for _, r in op.iterrows():
-                s = str(r[c_tk]).upper(); inv_x += float(r["v"] * r["pr"]) * fx.get("GBP" if s.endswith(".UK") else ("USD" if s.endswith(".US") else "EUR"), 1.0)
+    inv_x = float(op["pu"].sum()) if (not op.empty and op["pu"].sum() > 0) else (sum(float(r["v"]*r["pr"])*fx.get("GBP" if str(r[next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])]).upper().endswith(".UK") else ("USD" if str(r[next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])]).upper().endswith(".US") else "EUR"), 1.0) for _, r in op.iterrows()) if not op.empty else 0.0)
     inv_k = max(0.0, float(-num(dk[(dk["type"].astype(str).str.lower() == "trade") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
     tx, tk = tbl_xtb(dx), tbl_kraken(dk)
     px = float((tx["Valoare piață"] - tx["Valoare investită"]).sum()) if not tx.empty else 0.0
@@ -203,10 +222,7 @@ def importa(fisiere):
     ext, msgs, ok_all = [], [], True
     for f in fisiere:
         b = f.read()
-        if f.name.lower().endswith(".zip"):
-            with zipfile.ZipFile(io.BytesIO(b)) as z:
-                ext += [(s, z.read(s)) for s in z.namelist() if not s.endswith("/") and s.split(".")[-1].lower() in ["csv", "xlsx", "xls", "xml"]]
-        else: ext.append((f.name, b))
+        ext += [(s, z.read(s)) for z in [zipfile.ZipFile(io.BytesIO(b))] for s in z.namelist() if not s.endswith("/") and s.split(".")[-1].lower() in ["csv", "xlsx", "xls", "xml"]] if f.name.lower().endswith(".zip") else [(f.name, b)]
     for nm, bd in ext:
         cnt, tbls = nm.split("/")[-1].split("_20")[0], []
         if nm.lower().endswith(".csv"): tbls = [("AUTO", pd.read_csv(io.BytesIO(bd)))]
@@ -241,11 +257,12 @@ def importa(fisiere):
 
 def toggle(k):
     st.session_state[k] = not st.session_state.get(k, False)
-    if k != "imp" and st.session_state[k]:
+    if k == "b1" and not st.session_state.b1: st.session_state.div_view = False
+    if k in ("b1", "b2", "b3") and st.session_state[k]:
         for x in ("b1", "b2", "b3"):
             if x != k: st.session_state[x] = False
 
-for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False)]: st.session_state.setdefault(k, v)
+for k, v in [("imp", False), ("err", False), ("msg", []), ("b1", False), ("b2", False), ("b3", False), ("div_view", False)]: st.session_state.setdefault(k, v)
 header_live()
 
 btns = [("Portofoliu XTB", "b1"), ("Kraken", "b2"), ("Recomandat XTB", "b3"), ("⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere"), "imp")]
@@ -264,10 +281,12 @@ if st.session_state.imp:
     if up and st.button(f"🚀 Salvează pe GitHub ({len(up)})", use_container_width=True):
         ok, ms = importa(up); st.session_state.msg, st.session_state.err, st.session_state.imp = ms, not ok, not ok; st.rerun()
 
-HR = "<hr style='border:none;border-top:2px solid #fff;margin:12px 0;'>"
+HR = "<hr style='border:none;border-top:2px solid #fff;margin:6px 0 12px 0;'>"
 if st.session_state.b1:
+    st.markdown("<style>button[key='btn_div']{padding:1px 8px!important;min-height:22px!important;height:22px!important;font-size:11px!important;margin-top:4px!important;}</style>", unsafe_allow_html=True)
+    st.button("★ Dividente" if st.session_state.div_view else "☆ Dividente", key="btn_div", type="primary" if st.session_state.div_view else "secondary", on_click=toggle, args=("div_view",))
     st.markdown(HR, unsafe_allow_html=True); dx, _ = gh_get("date_xtb.csv")
-    if not dx.empty: st.dataframe(tbl_xtb(dx), use_container_width=True, hide_index=True)
+    if not dx.empty: st.dataframe(tbl_div(dx) if st.session_state.div_view else tbl_xtb(dx), use_container_width=True, hide_index=True)
 if st.session_state.b2:
     st.markdown(HR, unsafe_allow_html=True); dk, _ = gh_get("date_kraken.csv")
     if not dk.empty: st.dataframe(tbl_kraken(dk), use_container_width=True, hide_index=True)
