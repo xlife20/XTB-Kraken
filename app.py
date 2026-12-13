@@ -194,6 +194,7 @@ def header_live():
     div_net_x = float(num(cash_x[t_cash.str.contains("divident|dividend|withholding")]["Amount"]).sum()) if not cash_x.empty else 0.0
 
     dep_k = float(num(dk[(dk["type"].astype(str).str.lower() == "deposit") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).clip(lower=0).sum()) if not dk.empty else 0.0
+    ret_k = float(abs(num(dk[(dk["type"].astype(str).str.lower() == "withdrawal") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
 
     op = get_open_xtb(dx)
     fx = curs_live()
@@ -214,34 +215,39 @@ def header_live():
     prof_x = float((tx["Valoare piață"] - tx["Valoare investită"]).sum()) if not tx.empty else 0.0
     prof_k = float(((tk["Cantit."] - tk["Recomp. Earn"]) * tk["Preț curent"] - tk["Valoare investită"]).sum()) if not tk.empty else 0.0
 
-    box = lambda t, sub, v, col="#34d399", sgn="": f"<div class='idx'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>{sub}</div><div class='val' style='color:{col};font-weight:900;font-size:7px;margin:0;'>{sgn}{v:,.2f} €</div></div>"
+    box = lambda t, sub, v, col="#34d399", sgn="": f"<div class='stat'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>{sub}</div><div class='val' style='color:{col};font-weight:900;font-size:7px;margin:0;'>{sgn}{v:,.2f} €</div></div>"
 
     if st.session_state.get("b1", False):
-        casute_html = (
-            f"{box('Depozit', 'XTB', dep_x)}"
-            f"{box('Retragere XTB', 'XTB', ret_x, '#f87171', '-' if ret_x > 0 else '')}"
-            f"{box('Investit', 'XTB', inv_x)}"
-            f"{box('Profit', 'XTB', prof_x, '#34d399' if prof_x >= 0 else '#f87171', '+' if prof_x > 0 else '')}"
-            f"{box('Divident', 'Net XTB', div_net_x, '#34d399' if div_net_x >= 0 else '#f87171')}"
-        )
+        sub_txt = "XTB"
+        v_dep, v_ret, v_inv, v_prof = dep_x, ret_x, inv_x, prof_x
     else:
-        prof_tot = prof_x + prof_k
-        casute_html = (
-            f"{box('Depozit', 'XTB + Kraken', dep_x + dep_k)}"
-            f"{box('Investit', 'XTB + Kraken', inv_x + inv_k)}"
-            f"{box('Profit', 'XTB + Kraken', prof_tot, '#34d399' if prof_tot >= 0 else '#f87171', '+' if prof_tot > 0 else '')}"
-        )
+        sub_txt = "XTB + Kraken"
+        v_dep, v_ret, v_inv, v_prof = dep_x + dep_k, ret_x + ret_k, inv_x + inv_k, prof_x + prof_k
 
+    casute_html = (
+        f"{box('Depozit', sub_txt, v_dep)}"
+        f"{box('Retragere', sub_txt, v_ret, '#f87171', '-' if v_ret > 0 else '')}"
+        f"{box('Investit', sub_txt, v_inv)}"
+        f"{box('Profit', sub_txt, v_prof, '#34d399' if v_prof >= 0 else '#f87171', '+' if v_prof > 0 else '')}"
+        f"{box('Divident', 'Net XTB', div_net_x, '#34d399' if div_net_x >= 0 else '#f87171')}"
+    )
+
+    uid = int(time.time() * 1000)
     css = (
         "<style>.stApp{background:#0b111e;color:#f1f5f9;}.block-container{padding:0.6rem 1rem!important;max-width:100%!important;}"
-        "header[data-testid='stHeader']{background:transparent;}.wrap{display:flex;align-items:stretch;gap:3px;width:fit-content;font-family:'Segoe UI',sans-serif;margin-bottom:10px;}"
-        ".idx,.box{background:#132238;border:1px solid #26436c;border-radius:4px;padding:3px 5px;white-space:nowrap;display:flex;flex-direction:column;justify-content:center;}"
-        ".idx{text-align:center;}.lbl{font-size:4.25px;font-weight:600;color:#93c5fd;line-height:1.1;}.val{font-size:5.5px;font-weight:700;margin:1px 0;line-height:1.1;}.pct{font-size:4.5px;font-weight:600;line-height:1.1;}"
+        "header[data-testid='stHeader']{background:transparent;pointer-events:none;}header[data-testid='stHeader'] *{pointer-events:auto;}"
+        ".wrap{display:flex;align-items:stretch;gap:5px;width:calc(100% - 175px);font-family:'Segoe UI',sans-serif;margin-bottom:4px;}"
+        ".idx,.box,.stat{background:#132238;border:1px solid #26436c;border-radius:4px;padding:3px 6px;white-space:nowrap;display:flex;flex-direction:column;justify-content:center;box-sizing:border-box;}"
+        ".idx{flex:0 0 68px;text-align:center;}.box{flex:0 0 auto;}.stat{flex:1 1 0;min-width:0;text-align:center;}"
+        ".lbl{font-size:4.25px;font-weight:600;color:#93c5fd;line-height:1.1;}.val{font-size:5.5px;font-weight:700;margin:1px 0;line-height:1.1;}.pct{font-size:4.5px;font-weight:600;line-height:1.1;}"
         ".hdr{border-bottom:1px solid #1e3a5f;padding-bottom:1px;margin-bottom:1px;font-size:4.5px;font-weight:600;color:#cbd5e1;text-align:center;}"
         ".row{display:flex;justify-content:space-between;gap:6px;font-size:4.75px;padding:0.5px 0;}.st-grn{color:#34d399;font-weight:600;}.st-red{color:#f87171;font-weight:600;}.st-yel{color:#fbbf24;font-weight:600;}"
+        ".prog-bg{width:calc(100% - 175px);height:2px;background:#1e293b;border-radius:2px;overflow:hidden;margin-bottom:8px;}"
+        f".prog-bar-{uid}{{height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#34d399);animation:load60-{uid} 60s linear forwards;}}"
+        f"@keyframes load60-{uid}{{from{{width:0%;}}to{{width:100%;}}}}"
         "div.stButton>button{background:#132238;color:#93c5fd;border:1px solid #26436c;border-radius:6px;font-size:12px;padding:4px 12px;}</style>"
     )
-    st.markdown(f"{css}<div class='wrap'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}<div class='box'><div class='hdr'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div class='row'><span>🇺🇸 Wall Street:</span>{st_f(930,1320)}</div><div class='row'><span>🇪🇺 Europa / Madrid:</span>{st_f(540,1050)}</div><div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div></div>{casute_html}</div>", unsafe_allow_html=True)
+    st.markdown(f"{css}<div class='wrap'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}<div class='box'><div class='hdr'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div class='row'><span>🇺🇸 Wall Street:</span>{st_f(930,1320)}</div><div class='row'><span>🇪🇺 Europa / Madrid:</span>{st_f(540,1050)}</div><div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div></div>{casute_html}</div><div class='prog-bg'><div class='prog-bar-{uid}'></div></div>", unsafe_allow_html=True)
 
 def importa(fisiere):
     ext_l, msgs, ok_all = list(), list(), True
