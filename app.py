@@ -177,6 +177,11 @@ def idx_html(tk, nm):
 
 @st.fragment(run_every=60)
 def header_live():
+    now = time.time()
+    if "t0" not in st.session_state or (now - st.session_state.t0) >= 59.0:
+        st.session_state.t0 = now
+    el = max(0.0, min(59.9, now - st.session_state.t0))
+
     es, us = datetime.now(ZoneInfo("Europe/Madrid")), datetime.now(ZoneInfo("America/New_York"))
     st_f = lambda a, b: "<span class='st-red'>● ÎNCHIS</span>" if es.weekday() >= 5 else ("<span class='st-yel'>● AȘTEPT</span>" if es.hour*60+es.minute < a else ("<span class='st-grn'>● DESCHIS</span>" if es.hour*60+es.minute <= b else "<span class='st-red'>● ÎNCHIS</span>"))
     dx, _ = gh_get("date_xtb.csv")
@@ -218,21 +223,23 @@ def header_live():
     box = lambda t, sub, v, col="#34d399", sgn="": f"<div class='stat'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>{sub}</div><div class='val' style='color:{col};font-weight:900;font-size:7px;margin:0;'>{sgn}{v:,.2f} €</div></div>"
 
     if st.session_state.get("b1", False):
-        sub_txt = "XTB"
-        v_dep, v_ret, v_inv, v_prof = dep_x, ret_x, inv_x, prof_x
+        casute_html = (
+            f"{box('Depozit', 'XTB', dep_x)}"
+            f"{box('Retragere', 'XTB', ret_x, '#f87171', '-' if ret_x > 0 else '')}"
+            f"{box('Investit', 'XTB', inv_x)}"
+            f"{box('Profit', 'XTB', prof_x, '#34d399' if prof_x >= 0 else '#f87171', '+' if prof_x > 0 else '')}"
+            f"{box('Divident', 'Net XTB', div_net_x, '#34d399' if div_net_x >= 0 else '#f87171')}"
+        )
     else:
-        sub_txt = "XTB + Kraken"
         v_dep, v_ret, v_inv, v_prof = dep_x + dep_k, ret_x + ret_k, inv_x + inv_k, prof_x + prof_k
+        casute_html = (
+            f"{box('Depozit', 'XTB + Kraken', v_dep)}"
+            f"{box('Retragere', 'XTB + Kraken', v_ret, '#f87171', '-' if v_ret > 0 else '')}"
+            f"{box('Investit', 'XTB + Kraken', v_inv)}"
+            f"{box('Profit', 'XTB + Kraken', v_prof, '#34d399' if v_prof >= 0 else '#f87171', '+' if v_prof > 0 else '')}"
+        )
 
-    casute_html = (
-        f"{box('Depozit', sub_txt, v_dep)}"
-        f"{box('Retragere', sub_txt, v_ret, '#f87171', '-' if v_ret > 0 else '')}"
-        f"{box('Investit', sub_txt, v_inv)}"
-        f"{box('Profit', sub_txt, v_prof, '#34d399' if v_prof >= 0 else '#f87171', '+' if v_prof > 0 else '')}"
-        f"{box('Divident', 'Net XTB', div_net_x, '#34d399' if div_net_x >= 0 else '#f87171')}"
-    )
-
-    uid = int(time.time() * 1000)
+    uid = int(st.session_state.t0 * 1000)
     css = (
         "<style>.stApp{background:#0b111e;color:#f1f5f9;}.block-container{padding:0.6rem 1rem!important;max-width:100%!important;}"
         "header[data-testid='stHeader']{background:transparent;pointer-events:none;}header[data-testid='stHeader'] *{pointer-events:auto;}"
@@ -243,7 +250,7 @@ def header_live():
         ".hdr{border-bottom:1px solid #1e3a5f;padding-bottom:1px;margin-bottom:1px;font-size:4.5px;font-weight:600;color:#cbd5e1;text-align:center;}"
         ".row{display:flex;justify-content:space-between;gap:6px;font-size:4.75px;padding:0.5px 0;}.st-grn{color:#34d399;font-weight:600;}.st-red{color:#f87171;font-weight:600;}.st-yel{color:#fbbf24;font-weight:600;}"
         ".prog-bg{width:calc(100% - 175px);height:2px;background:#1e293b;border-radius:2px;overflow:hidden;margin-bottom:8px;}"
-        f".prog-bar-{uid}{{height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#34d399);animation:load60-{uid} 60s linear forwards;}}"
+        f".prog-bar-{uid}{{height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#34d399);animation:load60-{uid} 60s linear -{el:.2f}s forwards;}}"
         f"@keyframes load60-{uid}{{from{{width:0%;}}to{{width:100%;}}}}"
         "div.stButton>button{background:#132238;color:#93c5fd;border:1px solid #26436c;border-radius:6px;font-size:12px;padding:4px 12px;}</style>"
     )
@@ -302,6 +309,7 @@ def importa(fisiere):
             else:
                 msgs.append(f"ℹ️ **{et}**: Toate achizițiile există deja în listă (0 adăugate)")
     st.cache_data.clear()
+    st.session_state.pop("t0", None)
     return ok_all, msgs
 
 def toggle(k):
