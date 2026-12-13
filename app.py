@@ -94,29 +94,21 @@ def open_xtb(df):
     if op.empty: return op
     op["v"], op["pr"], op["pu"] = num(op["Volume"]), 0.0, 0.0
     for c in [c for c in op.columns if "open" in str(c).lower() and "price" in str(c).lower()]: op["pr"] = op["pr"].where(op["pr"] > 0, num(op[c]))
-    for c in [c for c in op.columns if any(k in str(c).lower() for k in ["purchase", "open value", "valor"])]: op["pu"] = op["pu"].where(op["pu"] > 0, num(op[c]))
     if "Value" in op.columns and "Net Profit" in op.columns:
-        v_eur, np_eur = num(op["Value"]), num(op["Net Profit"])
-        op["pu"] = op["pu"].where(op["pu"] > 0, (v_eur - np_eur).clip(lower=0))
+        op["pu"] = (num(op["Value"]) - num(op["Net Profit"])).clip(lower=0)
+    for c in [c for c in op.columns if any(k in str(c).lower() for k in ["purchase", "open value", "valor"])]: op["pu"] = op["pu"].where(op["pu"] > 0, num(op[c]))
     return op[op["v"] > 0]
 
 @st.cache_data(ttl=55)
 def tbl_xtb(df):
     df = cur_xtb(df); op = open_xtb(df)
     if op.empty: return pd.DataFrame()
-    divs, cost_id = {}, {}
-    if not df.empty and "_tip_raport" in df.columns:
-        cx = df[df["_tip_raport"] == "XTB Cash"]
-        for _, r in cx[cx["Type"].astype(str).str.lower().str.contains("divident|dividend|withholding")].iterrows():
-            k = str(r.get("Comment", "")).upper().split()[0] if str(r.get("Comment", "")).split() else ""
-            if k: divs[k] = divs.get(k, 0.0) + (pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
-        for _, r in cx[cx["Type"].astype(str).str.lower().isin(["stock purchase", "fractional shares"])].iterrows():
-            pid = str(r.get("ID", "")).split(".")[0].strip()
-            if pid and pid != "nan":
-                cost_id[pid] = cost_id.get(pid, 0.0) - (pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
+    divs = {}
+    for _, r in df[(df["_tip_raport"] == "XTB Cash") & (df["Type"].astype(str).str.lower().str.contains("divident|dividend|withholding"))].iterrows():
+        k = str(r.get("Comment", "")).upper().split()[0] if str(r.get("Comment", "")).split() else ""
+        if k: divs[k] = divs.get(k, 0.0) + (pd.to_numeric(str(r["Amount"]).replace(",", "."), errors="coerce") or 0.0)
     c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
     c_in = next((c for c in op.columns if "instrument" in str(c).lower()), None)
-    c_id = next((c for c in op.columns if str(c).lower() in ("id", "position", "position id")), None)
     dts = [c for c in op.columns if "open time" in str(c).lower()]
     fx, rows = fx_live(), []
     for sym, g in op.groupby(c_tk, sort=False):
@@ -125,12 +117,7 @@ def tbl_xtb(df):
         if ss.upper().endswith(".UK") and dl["mon"] == "GBP" and pm > dl["p"] * 20: pm /= 100.0
         ri = str(g[c_in].dropna().iloc[0]).strip() if (c_in and not g[c_in].dropna().empty) else ""
         comp = ri if (ri and ri.lower() != "nan") else dl["nume"]
-        inv = 0.0
-        for _, r in g.iterrows():
-            pid = str(r[c_id]).split(".")[0].strip() if c_id and pd.notna(r[c_id]) else ""
-            if pid in cost_id and cost_id[pid] > 0: inv += cost_id[pid]
-            elif r["pu"] > 0: inv += float(r["pu"])
-            else: inv += float(r["v"] * r["pr"]) * fx_ist(dl["mon"], next((r[c] for c in dts if pd.notna(r[c])), datetime.now()))
+        inv = sum(float(r["pu"]) if r["pu"] > 0 else float(r["v"] * r["pr"]) * fx_ist(dl["mon"], next((r[c] for c in dts if pd.notna(r[c])), datetime.now())) for _, r in g.iterrows())
         pia = act * dl["p"] * fx.get(dl["mon"], 1.0)
         dv = max(0.0, divs.get(ss.upper(), 0.0))
         da = act * dl["div"] * fx.get(dl["mon"], 1.0)
