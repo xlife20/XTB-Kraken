@@ -7,6 +7,7 @@ st.set_page_config(page_title="XTB & Kraken Live", page_icon="🏦", layout="wid
 URL_API = f"https://{'.'.join(['api', 'github', 'com'])}/repos/{st.secrets.get('GITHUB_REPO', 'xlife20/XTB-Kraken')}/contents/"
 HDR = {"Authorization": f"token {st.secrets.get('GITHUB_TOKEN', '')}", "Accept": "application/vnd.github.v3+json"}
 
+@st.cache_data(ttl=300)
 def gh_get(f):
     r = requests.get(URL_API + f, headers=HDR)
     return (pd.read_csv(io.StringIO(base64.b64decode(r.json()["content"]).decode())), r.json()["sha"]) if r.status_code == 200 else (pd.DataFrame(), None)
@@ -89,6 +90,7 @@ def get_open_xtb(df):
     for c in [c for c in op.columns if any(k in str(c).lower() for k in ["purchase", "open value", "valor"])]: op["pu"] = op["pu"].where(op["pu"] > 0, num(op[c]))
     return op[op["v"] > 0]
 
+@st.cache_data(ttl=300)
 def tabel_xtb(df):
     df = curata_xtb(df); op = get_open_xtb(df)
     if op.empty: return pd.DataFrame()
@@ -115,6 +117,7 @@ def tabel_xtb(df):
         res = res.sort_values("_r", ascending=False).drop(columns=["_r"]).reset_index(drop=True)
     return res
 
+@st.cache_data(ttl=300)
 def tabel_kraken(df):
     if df.empty or "type" not in df.columns: return pd.DataFrame()
     if "txid" in df.columns: df = df.drop_duplicates(subset=["txid"], keep="last").copy()
@@ -264,17 +267,21 @@ def importa(fisiere):
                     msgs.append(f"❌ Eroare salvare {fis}")
             else:
                 msgs.append(f"ℹ️ **{et}**: Toate achizițiile există deja în listă (0 adăugate)")
+    st.cache_data.clear()
     return ok_all, msgs
 
+def toggle(k):
+    st.session_state[k] = not st.session_state.get(k, False)
+
 header_live()
-for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False)]:
+for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False), ("b3", False)]:
     st.session_state.setdefault(k, v)
+
 if st.session_state.err:
     st.markdown("<style>div.stButton>button:first-child{background:#7f1d1d!important;color:#fca5a5!important;border-color:#ef4444!important;}</style>", unsafe_allow_html=True)
-if st.button("⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere")):
-    st.session_state.imp = not st.session_state.imp
-    st.session_state.err = False
-    st.rerun()
+
+st.button("⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere"), on_click=lambda: st.session_state.update(imp=not st.session_state.imp, err=False))
+
 if st.session_state.msg:
     for m in st.session_state.msg:
         (st.success if m.startswith("✅") else (st.info if m.startswith("ℹ️") else st.error))(m)
@@ -282,6 +289,7 @@ if st.session_state.msg:
         time.sleep(5)
         st.session_state.msg = list()
         st.rerun()
+
 if st.session_state.imp:
     up = st.file_uploader("Fișiere XTB / Kraken:", type=["zip", "xlsx", "xls", "csv", "xml"], accept_multiple_files=True)
     if up and st.button(f"🚀 Salvează pe GitHub ({len(up)})"):
@@ -290,24 +298,23 @@ if st.session_state.imp:
         st.rerun()
 
 HR = "<hr style='border:none;border-top:2px solid #fff;margin:12px 0;'>"
+
 st.markdown(HR, unsafe_allow_html=True)
-if st.button("b1"):
-    st.session_state.b1 = not st.session_state.b1
-    st.rerun()
+st.button("b1", on_click=toggle, args=("b1",))
 if st.session_state.b1:
     dx, _ = gh_get("date_xtb.csv")
     if not dx.empty:
         st.dataframe(tabel_xtb(dx), use_container_width=True, hide_index=True)
 
 st.markdown(HR, unsafe_allow_html=True)
-if st.button("b2"):
-    st.session_state.b2 = not st.session_state.b2
-    st.rerun()
+st.button("b2", on_click=toggle, args=("b2",))
 if st.session_state.b2:
     dk, _ = gh_get("date_kraken.csv")
     if not dk.empty:
         st.dataframe(tabel_kraken(dk), use_container_width=True, hide_index=True)
 
 st.markdown(HR, unsafe_allow_html=True)
-st.button("b3")
+st.button("b3", on_click=toggle, args=("b3",))
+if st.session_state.b3:
+    pass
 st.markdown(HR, unsafe_allow_html=True)
