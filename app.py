@@ -195,7 +195,12 @@ def header_live():
                 mon = "GBP" if s.endswith(".UK") else ("USD" if s.endswith(".US") else "EUR")
                 inv_x += float(r["v"] * r["pr"]) * fx.get(mon, 1.0)
     inv_k = max(0.0, float(-num(dk[(dk["type"].astype(str).str.lower() == "trade") & (dk["asset"].astype(str).str.upper().str.contains("EUR"))]["amount"]).sum())) if not dk.empty else 0.0
-    box = lambda t, v: f"<div class='idx'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>XTB + Kraken</div><div class='val' style='color:#34d399;font-weight:900;font-size:7px;margin:0;'>{v:,.2f} €</div></div>"
+    tx = tabel_xtb(dx)
+    tk = tabel_kraken(dk)
+    prof_x = float((tx["Valoare piață"] - tx["Valoare investită"]).sum()) if not tx.empty else 0.0
+    prof_k = float(((tk["Cantit."] - tk["Recomp. Earn"]) * tk["Preț curent"] - tk["Valoare investită"]).sum()) if not tk.empty else 0.0
+    prof_tot = prof_x + prof_k
+    box = lambda t, v, col="#34d399", sgn="": f"<div class='idx'><div class='lbl'>{t}</div><div class='pct' style='color:#94a3b8;margin:0.5px 0;'>XTB + Kraken</div><div class='val' style='color:{col};font-weight:900;font-size:7px;margin:0;'>{sgn}{v:,.2f} €</div></div>"
     css = (
         "<style>.stApp{background:#0b111e;color:#f1f5f9;}.block-container{padding:0.6rem 1rem!important;max-width:100%!important;}"
         "header[data-testid='stHeader']{background:transparent;}.wrap{display:flex;align-items:stretch;gap:3px;width:fit-content;font-family:'Segoe UI',sans-serif;margin-bottom:10px;}"
@@ -205,7 +210,7 @@ def header_live():
         ".row{display:flex;justify-content:space-between;gap:6px;font-size:4.75px;padding:0.5px 0;}.st-grn{color:#34d399;font-weight:600;}.st-red{color:#f87171;font-weight:600;}.st-yel{color:#fbbf24;font-weight:600;}"
         "div.stButton>button{background:#132238;color:#93c5fd;border:1px solid #26436c;border-radius:6px;font-size:12px;padding:4px 12px;}</style>"
     )
-    st.markdown(f"{css}<div class='wrap'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}<div class='box'><div class='hdr'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div class='row'><span>🇺🇸 Wall Street:</span>{st_f(930,1320)}</div><div class='row'><span>🇪🇺 Europa / Madrid:</span>{st_f(540,1050)}</div><div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div></div>{box('Depozit', dep)}{box('Investit', inv_x+inv_k)}</div>", unsafe_allow_html=True)
+    st.markdown(f"{css}<div class='wrap'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}<div class='box'><div class='hdr'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div class='row'><span>🇺🇸 Wall Street:</span>{st_f(930,1320)}</div><div class='row'><span>🇪🇺 Europa / Madrid:</span>{st_f(540,1050)}</div><div class='row'><span>₿ Piața Crypto:</span><span class='st-grn'>● DESCHIS</span></div></div>{box('Depozit', dep)}{box('Investit', inv_x+inv_k)}{box('Profit', prof_tot, '#34d399' if prof_tot >= 0 else '#f87171', '+' if prof_tot > 0 else '')}</div>", unsafe_allow_html=True)
 
 def importa(fisiere):
     ext_l, msgs, ok_all = list(), list(), True
