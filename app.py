@@ -115,7 +115,7 @@ def tbl_xtb(df):
         if ss.upper().endswith(".UK") and dl["mon"] == "GBP" and pm > dl["p"] * 20: pm /= 100.0
         ri = str(g[c_in].dropna().iloc[0]).strip() if (c_in and not g[c_in].dropna().empty) else ""
         comp = ri if (ri and ri.lower() != "nan") else dl["nume"]
-        inv = float(g["pu"].sum()) if g["pu"].sum() > 0 else sum(float(r["v"] * r["pr"]) * fx_ist(dl["mon"], next((r[c] for c in dts if pd.notna(r[c])), datetime.now())) for _, r in g.iterrows())
+        inv = sum(float(r["pu"]) if r["pu"] > 0 else float(r["v"] * r["pr"]) * fx_ist(dl["mon"], next((r[c] for c in dts if pd.notna(r[c])), datetime.now())) for _, r in g.iterrows())
         pia = act * dl["p"] * fx.get(dl["mon"], 1.0)
         dv = max(0.0, divs.get(ss.upper(), 0.0))
         da = act * dl["div"] * fx.get(dl["mon"], 1.0)
@@ -154,12 +154,6 @@ def tbl_div(df):
     res = pd.DataFrame(rows)
     return res.sort_values("Data", ascending=False).reset_index(drop=True) if not res.empty else res
 
-@st.cache_data(ttl=55)
-def tbl_kraken(df):
-    if df.empty or "type" not in df.columns: return pd.DataFrame()
-    if "txid" in df.columns: df = df.drop_duplicates("txid", keep="last").copy()
-    df["amt"] = num(df["amount"]); df["fee_n"] = num(df["fee"]) if "fee" in df.columns else 0.0
-    df["mon"] = df["asset"].astype(str).str.upper().str.strip().str.replace(".F", "", regex=False).str.replace(".S", "", regex=False).replace({"XXBT": "BTC", "XBT": "BTC", "XETH": "ETH", "XXRP": "XRP", "ZEUR": "EUR"})
 @st.cache_data(ttl=55)
 def tbl_kraken(df):
     if df.empty or "type" not in df.columns: return pd.DataFrame()
