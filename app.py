@@ -7,6 +7,7 @@ from xtb import tbl_xtb, tbl_div, render_xtb
 from kraken import tbl_kraken, tbl_kraken_ist, tbl_kraken_dep, spark_7d, render_kraken
 from recomandat import render_recomandat
 from import_date import render_import
+from acasa import render_acasa
 
 st.set_page_config(page_title="XTB & Kraken Live", page_icon="🏦", layout="wide")
 
