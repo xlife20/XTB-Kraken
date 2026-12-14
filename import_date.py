@@ -1,0 +1,86 @@
+import io, zipfile
+import pandas as pd, streamlit as st
+from utils import gh_get, gh_save, amp, cur_xtb
+
+def importa(fisiere):
+    ext, msgs, ok_all = list(), list(), True
+    for f in fisiere:
+        b = f.read()
+        if f.name.lower().endswith(".zip"):
+            z = zipfile.ZipFile(io.BytesIO(b))
+            for s in z.namelist():
+                if not s.endswith("/") and s.split(".")[-1].lower() in ["csv", "xlsx", "xls", "xml"]:
+                    ext.append((s, z.read(s)))
+        else:
+            ext.append((f.name, b))
+    for nm, bd in ext:
+        cnt = nm.split("/")[-1].split("_20")[0]
+        tbls = list()
+        if nm.lower().endswith(".csv"):
+            tbls = [("AUTO", pd.read_csv(io.BytesIO(bd)))]
+        elif nm.lower().endswith(("xlsx", "xls")):
+            ex = pd.ExcelFile(io.BytesIO(bd))
+            for sh in ex.sheet_names:
+                d = ex.parse(sh)
+                for i in range(min(25, len(d))):
+                    vals = [str(x).lower().strip() for x in d.iloc[i].values]
+                    keys = ["position", "symbol", "ticker", "open price", "volume", "type", "id", "amount"]
+                    if sum(1 for k in keys if k in vals) >= 3:
+                        d.columns = d.iloc[i]
+                        cols_ok = [c for c in d.columns if pd.notna(c) and not str(c).startswith("Unnamed")]
+                        d = d.iloc[i+1:].loc[:, cols_ok].dropna(how="all")
+                        d = d[~d[d.columns[0]].astype(str).str.lower().str.contains("total", na=False) & d[d.columns[0]].notna()]
+                        if not d.empty:
+                            tbls.append((sh, d))
+                        break
+        for sh, dfn in tbls:
+            cs = [str(c).lower().strip() for c in dfn.columns]
+            sl = str(sh).lower()
+            if "txid" in cs:
+                et, fis = "KRAKEN", "date_kraken.csv"
+            elif "cash" in sl or "comment" in cs:
+                et, fis = "XTB Cash", "date_xtb.csv"
+            elif "open" in sl:
+                et, fis = "XTB Open", "date_xtb.csv"
+            elif "closed" in sl or "close price" in cs:
+                et, fis = "XTB Closed", "date_xtb.csv"
+            else:
+                et, fis = "NECUNOSCUT", ""
+            if et == "NECUNOSCUT":
+                continue
+            dfn["_cont"], dfn["_tip_raport"] = cnt, et
+            if fis == "date_xtb.csv":
+                dfn = cur_xtb(dfn)
+            dfv, sha = gh_get(fis)
+            if not dfv.empty:
+                dc = cur_xtb(dfv) if fis == "date_xtb.csv" else dfv
+                existing = set(amp(dc, et))
+                nou = dfn[[c not in existing for c in amp(dfn, et)]]
+                comb = pd.concat([dc, nou], ignore_index=True)
+                if fis == "date_xtb.csv":
+                    comb = cur_xtb(comb)
+                ad = len(comb) - len(dc)
+            else:
+                comb, ad = dfn, len(dfn)
+            if ad > 0:
+                if gh_save(fis, comb, sha):
+                    msgs.append(f"✅ **{et}**: +{ad} achiziții noi salvate")
+                else:
+                    ok_all = False
+                    msgs.append(f"❌ Eroare salvare {fis}")
+            else:
+                msgs.append(f"ℹ️ **{et}**: Toate achizițiile există deja în listă (0 adăugate)")
+    st.cache_data.clear()
+    st.session_state.pop("t0", None)
+    return ok_all, msgs
+
+def render_import():
+    if st.session_state.imp:
+        up = st.file_uploader("Fișiere XTB / Kraken:", type=["zip", "xlsx", "xls", "csv", "xml"], accept_multiple_files=True)
+        if up and st.button(f"🚀 Salvează pe GitHub ({len(up)})", use_container_width=True):
+            ok, ms = importa(up)
+            st.session_state.msg = ms
+            st.session_state.err = not ok
+            st.session_state.imp = not ok
+            st.rerun()
+
