@@ -1,5 +1,5 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym
+from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym, stil_tabel
 from xtb import tbl_xtb, tbl_div
 from kraken import tbl_kraken
 
@@ -60,13 +60,11 @@ def render_acasa(hr):
     clase_ord = ["Acțiuni", "ETF-uri", "Crypto", "Mărfuri / ETC"]
     clase_vals = [(c, float(all_df[all_df["Clasă"] == c]["Valoare piață"].sum())) for c in clase_ord]
 
-    # Venituri pasive
     d_sum, _ = tbl_div(dx)
     div_incasat = float(d_sum["Net (€)"].sum()) if not d_sum.empty else 0.0
     div_est_an = float(tx["Divid. / an (Est.)"].sum()) if (not tx.empty and "Divid. / an (Est.)" in tx.columns) else 0.0
     earn_kr = float((tk["Recomp. Earn"] * tk["Preț curent"]).sum()) if not tk.empty else 0.0
 
-    # Alerte RSI (dețineri + watchlist)
     alerte = list()
     for _, r in all_df.iterrows():
         rsi = r["RSI (14)"]
@@ -126,11 +124,11 @@ def render_acasa(hr):
     with c_top:
         st.markdown("<div style='font-size:12px;font-weight:700;color:#facc15;margin:2px 0 6px 0;'>🏆 Top 5 Poziții din Portofoliu (XTB + Kraken)</div>", unsafe_allow_html=True)
         top5 = all_df.sort_values("Valoare piață", ascending=False).head(5)[["Tiker", "Companie", "Platformă", "Valoare piață", "Profit / Pierdere", "Rand. %", "Pondere %"]].reset_index(drop=True)
-        st.dataframe(top5, use_container_width=True, hide_index=True)
+        st.dataframe(stil_tabel(top5), use_container_width=True, hide_index=True)
 
     with c_al:
         st.markdown("<div style='font-size:12px;font-weight:700;color:#facc15;margin:2px 0 6px 0;'>🔔 Alerte Tehnice Automate (RSI)</div>", unsafe_allow_html=True)
         if alerte:
-            st.dataframe(pd.DataFrame(alerte), use_container_width=True, hide_index=True)
+            st.dataframe(stil_tabel(pd.DataFrame(alerte)), use_container_width=True, hide_index=True)
         else:
             st.success("✅ Nicio poziție în zonă extremă (toate activele au RSI între 30 și 70).")
