@@ -1,6 +1,26 @@
 import io, zipfile
 import pandas as pd, streamlit as st
-from utils import gh_get, gh_save, amp, cur_xtb
+from utils import gh_get, gh_save, amp, cur_xtb, num
+
+def _extrage_free_funds(ex):
+    try:
+        d0 = ex.parse(ex.sheet_names[0], header=None)
+        for r in range(min(20, len(d0))):
+            for c in range(min(15, d0.shape[1])):
+                txt = str(d0.iloc[r, c]).lower().strip()
+                if "free funds" in txt or "fonduri libere" in txt or "fondos libres" in txt:
+                    for dc in range(1, 5):
+                        if c + dc < d0.shape[1]:
+                            val = pd.to_numeric(str(d0.iloc[r, c + dc]).replace(",", ".").replace(" ", ""), errors="coerce")
+                            if pd.notna(val):
+                                return float(val)
+                    if r + 1 < len(d0):
+                        val = pd.to_numeric(str(d0.iloc[r + 1, c]).replace(",", ".").replace(" ", ""), errors="coerce")
+                        if pd.notna(val):
+                            return float(val)
+    except Exception:
+        pass
+    return None
 
 def importa(fisiere):
     ext, msgs, ok_all = list(), list(), True
@@ -15,11 +35,12 @@ def importa(fisiere):
             ext.append((f.name, b))
     for nm, bd in ext:
         cnt = nm.split("/")[-1].split("_20")[0]
-        tbls = list()
+        tbls, ff_val = list(), None
         if nm.lower().endswith(".csv"):
             tbls = [("AUTO", pd.read_csv(io.BytesIO(bd)))]
         elif nm.lower().endswith(("xlsx", "xls")):
             ex = pd.ExcelFile(io.BytesIO(bd))
+            ff_val = _extrage_free_funds(ex)
             for sh in ex.sheet_names:
                 d = ex.parse(sh)
                 for i in range(min(25, len(d))):
@@ -62,10 +83,13 @@ def importa(fisiere):
                 ad = len(comb) - len(dc)
             else:
                 comb, ad = dfn, len(dfn)
-            if ad > 0:
+            if fis == "date_xtb.csv" and ff_val is not None and not comb.empty:
+                comb["_free_funds"] = ff_val
+            if ad > 0 or (fis == "date_xtb.csv" and ff_val is not None):
                 if gh_save(fis, comb, sha):
                     gh_get.clear()
-                    msgs.append(f"✅ **{et}**: +{ad} achiziții noi salvate")
+                    if ad > 0:
+                        msgs.append(f"✅ **{et}**: +{ad} achiziții noi salvate")
                 else:
                     ok_all = False
                     msgs.append(f"❌ Eroare salvare {fis}")
