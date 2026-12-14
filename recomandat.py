@@ -1,7 +1,9 @@
 import pandas as pd, streamlit as st
 import streamlit.components.v1 as components
-from utils import gh_get, cur_xtb, info_live
+from utils import gh_get, cur_xtb, info_live, stil_tabel
 from xtb import tbl_xtb
+
+REC_TABS = ["Recomandat", "Plan investiti"]
 
 PASTREAZA_OK = {
     "SXR8.DE": ("ETF Nucleu", 10.0, "Păstrează & Crește — S&P 500 (TER 0,07%), pilonul principal SUA."),
@@ -39,6 +41,15 @@ PROPUNERI_NOI = {
     "VWCE.DE": ("ETF Global (NOU)", 35.0, "ADAUGĂ (Nucleu 35%) — Vanguard FTSE All-World (TER 0,14%), >3.500 companii globale."),
     "XEON.DE": ("Lichiditate / Dobândă (NOU)", 5.0, "ADAUGĂ (Rezervă 5%) — ETF monetar EUR Overnight, volatilitate aproape zero.")
 }
+
+PLANURI_ORIGINALE = [
+    ("Plan 1 · Cont 51802487 (SUA & Tech)", [("SXR8.DE", "50%"), ("SXRV.DE", "50%")]),
+    ("Plan 2 · Cont 55455539 (Metale Prețioase)", [("SGLD.L", "60%"), ("ISLN.L", "40%")]),
+    ("Plan 3 · Cont 55455547 (Materii Prime)", [("COPX.L", "50%"), ("URNU.DE", "50%")]),
+    ("Plan 4 · Cont 57358078 (Dividende Calitate)", [("FGEA.DE", "100%")]),
+    ("Plan 5 · Cont 57358084 (Dividende Globale)", [("VGWE.DE", "100%")]),
+    ("Plan 6 · Cont 57358085 (Aur Xetra)", [("4GLD.DE", "100%")])
+]
 
 def _tabel_drag_html(df):
     cols = list(df.columns)
@@ -119,11 +130,88 @@ def _tabel_drag_html(df):
     </script>
     """
 
+def _zona_planuri_originale(tx):
+    detineri = {}
+    if not tx.empty:
+        for _, r in tx.iterrows():
+            detineri[str(r["Tiker"]).upper()] = r
+
+    rows = list()
+    for nume_plan, componente in PLANURI_ORIGINALE:
+        for tk, aloc in componente:
+            r = detineri.get(tk)
+            if r is not None:
+                rows.append({
+                    "Plan Investiții XTB": nume_plan,
+                    "Tiker": tk,
+                    "Companie": r["Companie"],
+                    "Alocare Plan": aloc,
+                    "Acțiuni": r["Acțiuni"],
+                    "Preț mediu": r["Preț mediu"],
+                    "Preț curent": r["Preț curent"],
+                    "RSI (14)": r["RSI (14)"],
+                    "vs SMA 200 %": r["vs SMA 200 %"],
+                    "Valoare investită": r["Valoare investită"],
+                    "Valoare piață": r["Valoare piață"],
+                    "Profit / Pierdere": r["Profit / Pierdere"],
+                    "Rand. %": r["Rand. %"]
+                })
+            else:
+                dl = info_live(tk) or {"nume": tk, "p": 0.0, "rsi": None, "sma": ""}
+                rows.append({
+                    "Plan Investiții XTB": nume_plan,
+                    "Tiker": tk,
+                    "Companie": dl["nume"],
+                    "Alocare Plan": aloc,
+                    "Acțiuni": 0.0,
+                    "Preț mediu": 0.0,
+                    "Preț curent": round(dl["p"], 2),
+                    "RSI (14)": dl["rsi"],
+                    "vs SMA 200 %": dl["sma"],
+                    "Valoare investită": 0.0,
+                    "Valoare piață": 0.0,
+                    "Profit / Pierdere": 0.0,
+                    "Rand. %": "+0.00%"
+                })
+
+    df_pl = pd.DataFrame(rows)
+    tot_inv = float(df_pl["Valoare investită"].sum()) if not df_pl.empty else 0.0
+    tot_pia = float(df_pl["Valoare piață"].sum()) if not df_pl.empty else 0.0
+    tot_prof = tot_pia - tot_inv
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Total Planuri Active", "6 planuri (9 ETF/ETC)")
+    c2.metric("Investit în Planuri", f"{tot_inv:,.2f} €")
+    c3.metric("Valoare Piață Live", f"{tot_pia:,.2f} €")
+    c4.metric("Profit / Pierdere Planuri", f"{tot_prof:+.2f} €")
+
+    st.dataframe(
+        stil_tabel(df_pl),
+        use_container_width=True,
+        hide_index=True,
+        column_config={"Plan Investiții XTB": st.column_config.TextColumn("Plan Investiții XTB", pinned=True)}
+    )
+
 def render_recomandat(hr):
+    cur_r = st.session_state.get("rec_tab") or "Recomandat"
+    cols = st.columns((1, 1, 5))
+    for col_r, rb in zip(cols[:2], REC_TABS):
+        with col_r:
+            st.button(
+                f"{'⭐' if cur_r == rb else '☆'} {rb}",
+                key=f"rec_t_{rb}",
+                type="tertiary",
+                on_click=lambda t=rb: st.session_state.update(rec_tab=t)
+            )
     st.markdown(hr, unsafe_allow_html=True)
+
     raw_x, _ = gh_get("date_xtb.csv")
     dx = cur_xtb(raw_x)
     tx = tbl_xtb(dx)
+
+    if cur_r == "Plan investiti":
+        _zona_planuri_originale(tx)
+        return
 
     tot_actual = float(tx["Valoare piață"].sum()) if not tx.empty else 0.0
     detineri = {}
@@ -178,7 +266,7 @@ def render_recomandat(hr):
     if not df_rec.empty:
         df_rec = df_rec.sort_values(["_ord", "Valoare piață"], ascending=[False, False]).drop(columns=["_ord"]).reset_index(drop=True)
 
-    c1, c2 = st.columns([2.2, 1])
+    c1, c2 = st.columns((2.2, 1))
     with c1:
         st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Portofoliu XTB Consolidat (🟢 Deținut în portofoliu | 🟡 Nou recomandat)</div>", unsafe_allow_html=True)
         components.html(_tabel_drag_html(df_rec), height=465)
