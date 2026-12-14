@@ -1,5 +1,6 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, info_live, stil_tabel
+import streamlit.components.v1 as components
+from utils import gh_get, cur_xtb, info_live
 from xtb import tbl_xtb
 
 PASTREAZA_OK = {
@@ -38,6 +39,83 @@ PROPUNERI_NOI = {
     "VWCE.DE": ("ETF Global (NOU)", 35.0, "ADAUGĂ (Nucleu 35%) — Vanguard FTSE All-World (TER 0,14%), >3.500 companii globale."),
     "XEON.DE": ("Lichiditate / Dobândă (NOU)", 5.0, "ADAUGĂ (Rezervă 5%) — ETF monetar EUR Overnight, volatilitate aproape zero.")
 }
+
+def _tabel_drag_html(df):
+    cols = list(df.columns)
+    ths = "".join(f"<th class='{'fix' if i == 0 else ''}'>{c}</th>" for i, c in enumerate(cols))
+    trs = ""
+    for _, r in df.iterrows():
+        tds = ""
+        for i, c in enumerate(cols):
+            val = r[c]
+            cls = "fix" if i == 0 else ""
+            stl = ""
+            if c == "RSI (14)" and pd.notna(val):
+                v = float(val)
+                if v <= 30: stl = "color:#34d399;font-weight:700;"
+                elif v >= 70: stl = "color:#f87171;font-weight:700;"
+                val = f"{v:.1f}"
+            elif c == "vs SMA 200 %" and str(val).startswith("-"):
+                stl = "color:#f87171;font-weight:700;"
+            elif c == "Preț curent" and isinstance(val, (int, float)):
+                val = f"{val:.4f}" if val < 5 else f"{val:.2f}"
+            elif c == "Valoare piață" and isinstance(val, (int, float)):
+                val = f"{val:.2f}"
+            txt = "—" if (pd.isna(val) or str(val).strip() == "") else str(val)
+            tds += f"<td class='{cls}' style='{stl}'>{txt}</td>"
+        trs += f"<tr>{tds}</tr>"
+
+    return f"""
+    <style>
+      * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }}
+      body {{ background: transparent; color: #f1f5f9; }}
+      .box {{
+        width: 100%; height: 455px; overflow: auto;
+        border: 1px solid #26436c; border-radius: 8px;
+        background: #0e1624; cursor: grab; user-select: none;
+      }}
+      .box.active {{ cursor: grabbing; }}
+      table {{ border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 12px; }}
+      th {{
+        position: sticky; top: 0; z-index: 2;
+        background: #132238; color: #93c5fd; font-weight: 700;
+        padding: 9px 12px; text-align: left; border-bottom: 1px solid #26436c; white-space: nowrap;
+      }}
+      td {{
+        padding: 7px 12px; border-bottom: 1px solid #1e293b; white-space: nowrap; color: #e2e8f0;
+      }}
+      tr:hover td {{ background: #172740; }}
+      .fix {{
+        position: sticky; left: 0; z-index: 1;
+        background: #132238; font-weight: 700; color: #facc15;
+        border-right: 2px solid #26436c;
+      }}
+      th.fix {{ z-index: 3; color: #facc15; }}
+      tr:hover td.fix {{ background: #1c3152; }}
+      .box::-webkit-scrollbar {{ width: 7px; height: 7px; }}
+      .box::-webkit-scrollbar-track {{ background: #0b111e; }}
+      .box::-webkit-scrollbar-thumb {{ background: #26436c; border-radius: 4px; }}
+    </style>
+    <div class="box" id="dragBox">
+      <table><thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table>
+    </div>
+    <script>
+      const el = document.getElementById('dragBox');
+      let isDown = false, startX, startY, scrollLeft, scrollTop;
+      el.addEventListener('mousedown', (e) => {{
+        isDown = true; el.classList.add('active');
+        startX = e.pageX - el.offsetLeft; startY = e.pageY - el.offsetTop;
+        scrollLeft = el.scrollLeft; scrollTop = el.scrollTop;
+      }});
+      window.addEventListener('mouseup', () => {{ isDown = false; el.classList.remove('active'); }});
+      el.addEventListener('mousemove', (e) => {{
+        if (!isDown) return;
+        e.preventDefault();
+        el.scrollLeft = scrollLeft - (e.pageX - el.offsetLeft - startX) * 1.4;
+        el.scrollTop = scrollTop - (e.pageY - el.offsetTop - startY) * 1.4;
+      }});
+    </script>
+    """
 
 def render_recomandat(hr):
     st.markdown(hr, unsafe_allow_html=True)
@@ -100,14 +178,8 @@ def render_recomandat(hr):
 
     c1, c2 = st.columns([2.2, 1])
     with c1:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Portofoliu XTB Consolidat (Doar activele validate + 2 ETF-uri noi)</div>", unsafe_allow_html=True)
-        st.dataframe(
-            stil_tabel(df_rec),
-            use_container_width=True,
-            hide_index=True,
-            height=460,
-            column_config={"Tiker": st.column_config.TextColumn("Tiker", pinned=True)}
-        )
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Portofoliu XTB Consolidat (Trage cu mouse-ul stânga-dreapta ⇄)</div>", unsafe_allow_html=True)
+        components.html(_tabel_drag_html(df_rec), height=465)
         if excluse:
             st.caption(f"🚫 **Excluse automat din acest tabel (risc ridicat / fragmentare / suprapuneri):** {', '.join(excluse)}")
 
@@ -115,16 +187,3 @@ def render_recomandat(hr):
         st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Plan Lunar de Consolidare</div>", unsafe_allow_html=True)
         buget = st.number_input("Buget lunar (€):", min_value=50, max_value=5000, value=300, step=25, key="rec_buget")
         plan = pd.DataFrame([
-            {"Instrument": "VWCE.DE (Global)", "Pondere": "55%", "Sumă (€)": round(buget * 0.55, 2)},
-            {"Instrument": "SXR8.DE (S&P 500)", "Pondere": "13.3%", "Sumă (€)": round(buget * 0.1333, 2)},
-            {"Instrument": "SPYD / FGEA (Divid.)", "Pondere": "11.7%", "Sumă (€)": round(buget * 0.1167, 2)},
-            {"Instrument": "XEON.DE (Lichiditate)", "Pondere": "8.3%", "Sumă (€)": round(buget * 0.0833, 2)},
-            {"Instrument": "SGLD.L (Aur)", "Pondere": "6.7%", "Sumă (€)": round(buget * 0.0667, 2)},
-            {"Instrument": "VBTC / VETH (Crypto)", "Pondere": "5.0%", "Sumă (€)": round(buget * 0.05, 2)},
-        ])
-        st.dataframe(plan, use_container_width=True, hide_index=True)
-        st.info(
-            "**De ce am adăugat VWCE.DE și XEON.DE:**\n"
-            "- **VWCE.DE** îți oferă diversificare globală instantă (peste 3.500 de companii) și reduce dependența de acțiuni individuale.\n"
-            "- **XEON.DE** îți creează rezerva de 5% lichiditate remunerată în EUR, protejată de fluctuațiile dobânzilor."
-        )
