@@ -1,7 +1,7 @@
 from datetime import datetime
 import pandas as pd, streamlit as st
 import streamlit.components.v1 as components
-from utils import gh_get, cur_xtb, info_live, yf_sym
+from utils import gh_get, cur_xtb, info_live, num, yf_sym
 from xtb import tbl_xtb, open_xtb
 
 REC_TABS = ["Recomandat", "Plan investiti"]
@@ -62,12 +62,33 @@ PLANURI_INDIVIDUALE = [
     ("Plan 6 (VGWE)", "VGWE.DE", "Distribuire (Dist)", "🟢 Păstrează (45 €/lună) — Plătește dividende cash trimestrial"),
     ("Plan 7 (4GLD)", "4GLD.DE", "Fără dividende", "🟢 Păstrează (25 €/lună) — Aur fizic EUR (0% schimb valutar)"),
     ("Plan 5 (FGEA)", "FGEA.DE", "Distribuire (Dist)", "🟢 Păstrează unitățile (oprește alimentările noi)"),
-    ("sp500 nasdaq100", "SXRV.DE", "Acumulare (Acc)", "🔴 Oprește / Scoate din plan — Se suprapune cu SXR8.DE și VWCE.DE"),
+    ("sp500 nasdaq100", "SXRV.DE", "Acumulare (Acc)", "🟢 Păstrează unitățile (oprește alimentările noi — suprapunere SXR8)"),
     ("aur argint", "SGLD.L", "Fără dividende", "🔴 Oprește / Vinde — Comision 0,5% FX (înlocuit de 4GLD.DE în EUR)"),
     ("aur argint", "ISLN.L", "Fără dividende", "🔴 Oprește / Vinde — Argint prea volatil"),
     ("cupru uraniu", "COPX.L", "Distribuire (Dist)", "🔴 Oprește / Vinde — Tematică ciclică cupru"),
     ("cupru uraniu", "URNU.DE", "Acumulare (Acc)", "🔴 Oprește / Vinde — Tematică volatilă uraniu")
 ]
+
+PILONI_LUNARI = [
+    ("VWCE.DE", "VWCE.DE (Global Acc)", 35.0),
+    ("VGWE.DE", "VGWE.DE (Divid. Dist)", 10.0),
+    ("SXR8.DE", "SXR8.DE (S&P 500 Acc)", 10.0),
+    ("XEON.DE", "XEON.DE (Rezervă EUR)", 5.0),
+    ("4GLD.DE", "4GLD.DE (Aur EUR)", 5.0)
+]
+
+def _cash_disponibil_xtb(dx, tx_tot):
+    if dx.empty or "_tip_raport" not in dx.columns:
+        return 0.0
+    cx = dx[dx["_tip_raport"] == "XTB Cash"]
+    if cx.empty:
+        return 0.0
+    tc = cx["Type"].astype(str).str.lower()
+    dep = float(num(cx[tc.str.contains("deposit")]["Amount"]).clip(lower=0).sum())
+    ret = float(abs(num(cx[tc.str.contains("withdraw|payout")]["Amount"]).sum()))
+    div = float(num(cx[tc.str.contains("divident|dividend|withholding")]["Amount"]).sum())
+    inv = float(tx_tot["Valoare investită"].sum()) if not tx_tot.empty else 0.0
+    return max(0.0, dep - ret + div - inv)
 
 def _calc_acumulat_zilnic(dx_plan):
     op = open_xtb(dx_plan)
@@ -135,58 +156,111 @@ def _tabel_drag_html(df, inaltime=455):
             tds += f"<td class='{cls}' style='{stl}'>{txt}</td>"
         trs += f"<tr>{tds}</tr>"
 
-    return f"""
-    <style>
-      * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }}
-      body {{ background: transparent; color: #f1f5f9; }}
-      .box {{
-        width: 100%; height: {inaltime}px; overflow: auto;
-        border: 1px solid #26436c; border-radius: 8px;
-        background: #0e1624; cursor: grab; user-select: none;
-      }}
-      .box.active {{ cursor: grabbing; }}
-      table {{ border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 12px; }}
-      th {{
-        position: sticky; top: 0; z-index: 2;
-        background: #132238; color: #93c5fd; font-weight: 700;
-        padding: 9px 12px; text-align: left; border-bottom: 1px solid #26436c; white-space: nowrap;
-      }}
-      td {{
-        padding: 7px 12px; border-bottom: 1px solid #1e293b; white-space: nowrap; color: #e2e8f0;
-      }}
-      tr:hover td {{ background: #172740; }}
-      .fix {{
-        position: sticky; left: 0; z-index: 1;
-        background: #132238; font-weight: 700;
-        border-right: 2px solid #26436c; min-width: 85px;
-      }}
-      .comp {{ min-width: 245px; }}
-      th.fix {{ z-index: 3; color: #facc15; }}
-      tr:hover td.fix {{ background: #1c3152; }}
-      .box::-webkit-scrollbar {{ width: 7px; height: 7px; }}
-      .box::-webkit-scrollbar-track {{ background: #0b111e; }}
-      .box::-webkit-scrollbar-thumb {{ background: #26436c; border-radius: 4px; }}
-    </style>
-    <div class="box" id="dragBox">
-      <table><thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table>
-    </div>
-    <script>
-      const el = document.getElementById('dragBox');
-      let isDown = false, startX, startY, scrollLeft, scrollTop;
-      el.addEventListener('mousedown', (e) => {{
-        isDown = true; el.classList.add('active');
-        startX = e.pageX - el.offsetLeft; startY = e.pageY - el.offsetTop;
-        scrollLeft = el.scrollLeft; scrollTop = el.scrollTop;
-      }});
-      window.addEventListener('mouseup', () => {{ isDown = false; el.classList.remove('active'); }});
-      el.addEventListener('mousemove', (e) => {{
-        if (!isDown) return;
-        e.preventDefault();
-        el.scrollLeft = scrollLeft - (e.pageX - el.offsetLeft - startX) * 1.4;
-        el.scrollTop = scrollTop - (e.pageY - el.offsetTop - startY) * 1.4;
-      }});
-    </script>
-    """
+    html_out = (
+        "<style>"
+        "* { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }"
+        "body { background: transparent; color: #f1f5f9; }"
+        f".box {{ width: 100%; height: {inaltime}px; overflow: auto; border: 1px solid #26436c; border-radius: 8px; background: #0e1624; cursor: grab; user-select: none; }}"
+        ".box.active { cursor: grabbing; }"
+        "table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 12px; }"
+        "th { position: sticky; top: 0; z-index: 2; background: #132238; color: #93c5fd; font-weight: 700; padding: 9px 12px; text-align: left; border-bottom: 1px solid #26436c; white-space: nowrap; }"
+        "td { padding: 7px 12px; border-bottom: 1px solid #1e293b; white-space: nowrap; color: #e2e8f0; }"
+        "tr:hover td { background: #172740; }"
+        ".fix { position: sticky; left: 0; z-index: 1; background: #132238; font-weight: 700; border-right: 2px solid #26436c; min-width: 85px; }"
+        ".comp { min-width: 245px; }"
+        "th.fix { z-index: 3; color: #facc15; }"
+        "tr:hover td.fix { background: #1c3152; }"
+        ".box::-webkit-scrollbar { width: 7px; height: 7px; }"
+        ".box::-webkit-scrollbar-track { background: #0b111e; }"
+        ".box::-webkit-scrollbar-thumb { background: #26436c; border-radius: 4px; }"
+        "</style>"
+        f"<div class='box' id='dragBox'><table><thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table></div>"
+        "<script>"
+        "const el = document.getElementById('dragBox');"
+        "let isDown = false, startX, startY, scrollLeft, scrollTop;"
+        "el.addEventListener('mousedown', (e) => { isDown = true; el.classList.add('active'); startX = e.pageX - el.offsetLeft; startY = e.pageY - el.offsetTop; scrollLeft = el.scrollLeft; scrollTop = el.scrollTop; });"
+        "window.addEventListener('mouseup', () => { isDown = false; el.classList.remove('active'); });"
+        "el.addEventListener('mousemove', (e) => { if (!isDown) return; e.preventDefault(); el.scrollLeft = scrollLeft - (e.pageX - el.offsetLeft - startX) * 1.4; el.scrollTop = scrollTop - (e.pageY - el.offsetTop - startY) * 1.4; });"
+        "</script>"
+    )
+    return html_out
+
+def _panou_consolidare(dx):
+    tx_tot = tbl_xtb(dx)
+    tot_xtb = float(tx_tot["Valoare piață"].sum()) if not tx_tot.empty else 0.0
+    det_tot = {str(r["Tiker"]).upper(): r for _, r in tx_tot.iterrows()} if not tx_tot.empty else {}
+    cash_cont = _cash_disponibil_xtb(dx, tx_tot)
+
+    st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Plan Lunar de Consolidare</div>", unsafe_allow_html=True)
+
+    mod = st.radio(
+        "Sursă alocare:",
+        ("Doar buget lunar (300 €)", f"Tot cash-ul disponibil din cont ({cash_cont:,.2f} €)"),
+        key="rec_mod_buget",
+        label_visibility="collapsed"
+    )
+
+    if mod.startswith("Doar"):
+        buget_ef = float(st.number_input("Buget lunar (€):", min_value=50, max_value=10000, value=300, step=25, key="rec_buget"))
+    else:
+        buget_ef = float(cash_cont)
+        st.caption(f"💰 Folosești întregul sold cash disponibil din XTB: **{buget_ef:,.2f} €**")
+
+    if cash_cont > 320.0:
+        extra = cash_cont - 300.0
+        oportunitati = list()
+        for tk, r in det_tot.items():
+            if tk in ACTIUNI_PASTREAZA or tk in {x[0] for x in PILONI_LUNARI}:
+                rsi_v = r["RSI (14)"]
+                if rsi_v is not None and pd.notna(rsi_v) and float(rsi_v) <= 30:
+                    oportunitati.append((float(rsi_v), tk, r["Companie"], r["Preț curent"], r["Mon."]))
+        for tk, _, _ in PILONI_LUNARI:
+            if tk not in det_tot:
+                dl = info_live(tk)
+                if dl and dl["rsi"] is not None and float(dl["rsi"]) <= 30:
+                    oportunitati.append((float(dl["rsi"]), tk, dl["nume"], round(dl["p"], 2), dl["mon"]))
+
+        if oportunitati:
+            oportunitati.sort()
+            best_rsi, best_tk, best_nm, best_p, best_mon = oportunitati[0]
+            st.warning(
+                f"🚨 **Depunere excepțională detectată (+{extra:,.2f} € peste bugetul de 300 €)!**\n\n"
+                f"Activul **{best_tk}** (*{best_nm}*) are **RSI {best_rsi:.1f} (≤ 30)** la **{best_p} {best_mon}**. "
+                f"Poți direcționa surplusul de **{extra:,.2f} €** direct către **{best_tk}** cu *Limit Order*."
+            )
+        else:
+            st.info(
+                f"🚨 **Cash suplimentar detectat în cont: {cash_cont:,.2f} €** (+{extra:,.2f} € peste bugetul lunar de 300 €). "
+                f"Momentan niciun activ validat nu are RSI ≤ 30; poți aloca surplusul în VWCE.DE sau XEON.DE."
+            )
+
+    baza_tinta = tot_xtb + buget_ef
+    deficite = list()
+    for tk, nume_afis, tinta_pct in PILONI_LUNARI:
+        r = det_tot.get(tk)
+        val_act = float(r["Valoare piață"]) if r is not None else 0.0
+        rsi = r["RSI (14)"] if r is not None else ((info_live(tk) or {}).get("rsi"))
+        val_tinta = baza_tinta * (tinta_pct / 100.0)
+        deficit = max(0.0, val_tinta - val_act)
+        if rsi is not None and pd.notna(rsi) and float(rsi) <= 30:
+            deficit *= 1.25
+        deficite.append((tk, nume_afis, tinta_pct, val_act, deficit, rsi))
+
+    tot_def = sum(x[4] for x in deficite)
+    plan_rows = list()
+    for tk, nume_afis, tinta_pct, val_act, deficit, rsi in deficite:
+        pond = (deficit / tot_def * 100) if tot_def > 0 else (tinta_pct / sum(p[2] for p in PILONI_LUNARI) * 100)
+        suma = round(buget_ef * (pond / 100.0), 2)
+        semnal = "🟢 RSI ≤ 30" if (rsi is not None and pd.notna(rsi) and float(rsi) <= 30) else (f"RSI {float(rsi):.0f}" if (rsi is not None and pd.notna(rsi)) else "—")
+        plan_rows.append({
+            "Plan XTB (100%)": nume_afis,
+            "Deținut": f"{val_act:.0f}€",
+            "Pondere": f"{pond:.1f}%",
+            "Sumă (€)": suma,
+            "Semnal": semnal
+        })
+
+    st.dataframe(pd.DataFrame(plan_rows), use_container_width=True, hide_index=True)
 
 def _zona_planuri_individuale(dx):
     detineri, acum_zilnic = {}, {}
@@ -257,26 +331,13 @@ def _zona_planuri_individuale(dx):
     m3.metric("Profit / Pierdere (€)", f"{tot_prof:+.2f} €")
     m4.metric("Randament Total (%)", f"{tot_rand:+.2f}%")
 
-    c1, c2 = st.columns((2.2, 1))
+    c1, c2 = st.columns((2.15, 1.05))
     with c1:
         st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>📋 Planuri de Investiții XTB (🟢 Păstrează | 🟡 Nou propus | 🔴 Oprește / Vinde)</div>", unsafe_allow_html=True)
-        components.html(_tabel_drag_html(df_pl, inaltime=435), height=445)
+        components.html(_tabel_drag_html(df_pl, inaltime=445), height=455)
 
     with c2:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Plan Lunar de Consolidare (5 Planuri 100%)</div>", unsafe_allow_html=True)
-        buget = st.number_input("Buget lunar (€):", min_value=50, max_value=5000, value=300, step=25, key="rec_buget")
-        r1 = {"Plan XTB (100%)": "VWCE.DE (Global Acc)", "Pondere": "55.0%", "Sumă (€)": round(buget * 0.55, 2)}
-        r2 = {"Plan XTB (100%)": "VGWE.DE (Divid. Dist)", "Pondere": "15.0%", "Sumă (€)": round(buget * 0.15, 2)}
-        r3 = {"Plan XTB (100%)": "SXR8.DE (S&P 500 Acc)", "Pondere": "13.3%", "Sumă (€)": round(buget * 0.1333, 2)}
-        r4 = {"Plan XTB (100%)": "XEON.DE (Rezervă EUR)", "Pondere": "8.3%", "Sumă (€)": round(buget * 0.0833, 2)}
-        r5 = {"Plan XTB (100%)": "4GLD.DE (Aur EUR)", "Pondere": "8.3%", "Sumă (€)": round(buget * 0.0833, 2)}
-        plan = pd.DataFrame((r1, r2, r3, r4, r5))
-        st.dataframe(plan, use_container_width=True, hide_index=True)
-        st.info(
-            "💡 **Cum urmărești câștigul la ETF-urile cu Acumulare (`VWCE.DE`, `SXR8.DE`, `XEON.DE`):** "
-            "Acestea reinvestesc automat dividendele și dobânzile în prețul unității (0 € impozit anual în Spania). "
-            "Câștigul total acumulat se vede în timp real în **Profit / Pierdere (€)** și **Rand. %**."
-        )
+        _panou_consolidare(dx)
 
 def render_recomandat(hr):
     cur_r = st.session_state.get("rec_tab") or "Recomandat"
@@ -353,5 +414,10 @@ def render_recomandat(hr):
     if not df_rec.empty:
         df_rec = df_rec.sort_values(["_ord", "Valoare piață"], ascending=[False, False]).drop(columns=["_ord"]).reset_index(drop=True)
 
-    st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Cont Principal XTB (🟢 Păstrează | 🔴 De vândut)</div>", unsafe_allow_html=True)
-    components.html(_tabel_drag_html(df_rec, inaltime=465), height=475)
+    c1, c2 = st.columns((2.15, 1.05))
+    with c1:
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Cont Principal XTB (🟢 Păstrează | 🔴 De vândut)</div>", unsafe_allow_html=True)
+        components.html(_tabel_drag_html(df_rec, inaltime=465), height=475)
+
+    with c2:
+        _panou_consolidare(dx)
