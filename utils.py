@@ -1,0 +1,90 @@
+import base64, hashlib, io
+import pandas as pd, requests, streamlit as st, yfinance as yf
+
+URL = f"https://{'.'.join(['api', 'github', 'com'])}/repos/{st.secrets.get('GITHUB_REPO', 'xlife20/XTB-Kraken')}/contents/"
+HDR = {"Authorization": f"token {st.secrets.get('GITHUB_TOKEN', '')}", "Accept": "application/vnd.github.v3+json"}
+LUNI = {1:"Ian",2:"Feb",3:"Mar",4:"Apr",5:"Mai",6:"Iun",7:"Iul",8:"Aug",9:"Sep",10:"Oct",11:"Noi",12:"Dec"}
+
+@st.cache_data(ttl=300)
+def gh_get(f):
+    r = requests.get(URL + f, headers=HDR)
+    return (pd.read_csv(io.StringIO(base64.b64decode(r.json()["content"]).decode())), r.json()["sha"]) if r.status_code == 200 else (pd.DataFrame(), None)
+
+def gh_save(f, df, sha=None):
+    p = {"message": f"Update {f}", "content": base64.b64encode(df.to_csv(index=False).encode()).decode()}
+    if sha: p["sha"] = sha
+    return requests.put(URL + f, json=p, headers=HDR).status_code in (200, 201)
+
+def num(s): 
+    return pd.to_numeric(s.astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
+
+def fmt_dt(raw):
+    p = pd.to_datetime(str(raw), errors="coerce")
+    return (p.strftime("%Y-%m-%d %H:%M"), f"{p.day:02d} {LUNI[p.month]} {p.year}") if pd.notna(p) else (str(raw), str(raw)[:10])
+
+def amp(df, tip):
+    ks = ["Position", "ID", "Ticker", "Symbol", "Type", "Volume", "Open Price", "Open price", "Open Time (UTC)", "Open time", "Time", "Amount", "Comment", "txid"]
+    cs = [c for c in ks if c in df.columns] or [c for c in df.columns if not str(c).startswith("_")]
+    return [hashlib.md5(f"{tip}|{'|'.join(x.strip() for x in r)}".encode()).hexdigest() for r in df[cs].fillna("").astype(str).values.tolist()]
+
+def cur_xtb(df):
+    if df.empty or "_tip_raport" not in df.columns: return df
+    out = []
+    for tip, g in df.groupby("_tip_raport", sort=False):
+        g = g.copy()
+        if tip == "XTB Open":
+            dts = [c for c in g.columns if "open time" in str(c).lower()]
+            if dts: g = g[pd.concat([g[c].notna() & g[c].astype(str).str.strip().ne("") & g[c].astype(str).str.lower().ne("nan") for c in dts], axis=1).any(axis=1)]
+        if not g.empty: g["_k"] = amp(g, tip); out.append(g.drop_duplicates("_k", keep="last").drop(columns=["_k"]))
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=df.columns)
+
+def prep_kr(df):
+    if df.empty: return df
+    df = df.drop_duplicates("txid", keep="last").copy() if "txid" in df.columns else df.copy()
+    df["amt"] = num(df["amount"]); df["fee_n"] = num(df["fee"]) if "fee" in df.columns else 0.0
+    df["mon"] = df["asset"].astype(str).str.upper().str.strip().str.replace(".F","",regex=False).str.replace(".S","",regex=False).replace({"XXBT":"BTC","XBT":"BTC","XETH":"ETH","XXRP":"XRP","ZEUR":"EUR"})
+    return df
+
+def yf_sym(s):
+    s = str(s).strip().upper()
+    for k, v in {".US":"",".UK":".L",".ES":".MC",".IT":".MI",".FR":".PA",".NL":".AS",".CH":".SW",".PL":".WA"}.items():
+        if s.endswith(k): return s[:-len(k)] + v
+    return s
+
+@st.cache_data(ttl=55)
+def fx_live():
+    c = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}
+    for m in ["USD", "GBP", "CHF", "PLN", "DKK", "SEK"]:
+        try:
+            tk = yf.Ticker(f"EUR{m}=X"); p = getattr(tk.fast_info, "last_price", None) or float(tk.history(period="1d", interval="1m")["Close"].iloc[-1])
+            if p > 0: c[m] = 1.0 / float(p)
+        except Exception: pass
+    return c
+
+@st.cache_data(ttl=3600)
+def fx_ist(m, dt_s):
+    m = m.upper().strip()
+    if m == "EUR": return 1.0
+    try:
+        dt = pd.to_datetime(dt_s)
+        d = yf.Ticker(f"EUR{m}=X").history(start=(dt - pd.Timedelta(days=4)).strftime("%Y-%m-%d"), end=(dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d"))["Close"]
+        if not d.empty and float(d.iloc[-1]) > 0: return 1.0 / float(d.iloc[-1])
+    except Exception: pass
+    return {"USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}.get(m, 1.0)
+
+@st.cache_data(ttl=55)
+def info_live(sym):
+    try:
+        tk = yf.Ticker(sym); cl = tk.history(period="1y")["Close"].dropna()
+        if cl.empty: return None
+        p = float(getattr(tk.fast_info, "last_price", None) or cl.iloc[-1])
+        cl_l = pd.concat([cl.iloc[:-1], pd.Series([p], index=[cl.index[-1]])]); d = cl_l.diff()
+        rs = d.clip(lower=0).ewm(alpha=1/14, min_periods=14).mean() / (-d.clip(upper=0)).ewm(alpha=1/14, min_periods=14).mean()
+        rsi = round(float((100 - 100 / (1 + rs)).iloc[-1]), 1) if len(cl_l) >= 15 else None
+        sma = f"{((p - float(cl_l.rolling(200).mean().iloc[-1])) / float(cl_l.rolling(200).mean().iloc[-1]) * 100):+.2f}%" if len(cl_l) >= 200 else ""
+        try: inf = tk.info or {}
+        except Exception: inf = {}
+        m = str(inf.get("currency") or getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
+        if m == "GBp" or (sym.endswith(".L") and p > 100): p /= 100.0; m = "GBP"
+        return {"nume": inf.get("longName") or inf.get("shortName") or sym, "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"), "mon": m.upper(), "p": p, "rsi": rsi, "sma": sma, "div": float(inf.get("dividendRate") or 0.0)}
+    except Exception: return None
