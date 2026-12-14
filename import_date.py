@@ -76,12 +76,18 @@ def importa(fisiere):
             dfv, sha = gh_get(fis)
             if not dfv.empty:
                 dc = cur_xtb(dfv) if fis == "date_xtb.csv" else dfv
-                existing = set(amp(dc, et))
-                nou = dfn[[c not in existing for c in amp(dfn, et)]]
-                comb = pd.concat([dc, nou], ignore_index=True)
-                if fis == "date_xtb.csv":
-                    comb = cur_xtb(comb)
-                ad = len(comb) - len(dc)
+                if et == "XTB Open":
+                    # Inlocuieste complet pozitiile deschise vechi pentru acest cont
+                    dc_rest = dc[~((dc["_tip_raport"] == "XTB Open") & (dc["_cont"] == cnt))]
+                    comb = pd.concat([dc_rest, dfn], ignore_index=True)
+                    ad = len(dfn)
+                else:
+                    existing = set(amp(dc, et))
+                    nou = dfn[[c not in existing for c in amp(dfn, et)]]
+                    comb = pd.concat([dc, nou], ignore_index=True)
+                    if fis == "date_xtb.csv":
+                        comb = cur_xtb(comb)
+                    ad = len(comb) - len(dc)
             else:
                 comb, ad = dfn, len(dfn)
             if fis == "date_xtb.csv" and ff_val is not None and not comb.empty:
@@ -90,12 +96,13 @@ def importa(fisiere):
                 if gh_save(fis, comb, sha):
                     gh_get.clear()
                     if ad > 0:
-                        msgs.append(f"✅ **{et}**: +{ad} achiziții noi salvate")
+                        verb = "actualizate" if et == "XTB Open" else "noi salvate"
+                        msgs.append(f"✅ **{et}**: {ad} poziții {verb}")
                 else:
                     ok_all = False
                     msgs.append(f"❌ Eroare salvare {fis}")
             else:
-                msgs.append(f"ℹ️ **{et}**: Toate achizițiile există deja în listă (0 adăugate)")
+                msgs.append(f"ℹ️ **{et}**: Toate înregistrările există deja (0 adăugate)")
     st.cache_data.clear()
     st.session_state.pop("t0", None)
     return ok_all, msgs
