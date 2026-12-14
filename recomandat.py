@@ -1,5 +1,5 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, info_live, fx_live, stil_tabel
+from utils import gh_get, cur_xtb, info_live, stil_tabel
 from xtb import tbl_xtb
 
 PASTREAZA_OK = {
@@ -101,7 +101,13 @@ def render_recomandat(hr):
     c1, c2 = st.columns([2.2, 1])
     with c1:
         st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Portofoliu XTB Consolidat (Doar activele validate + 2 ETF-uri noi)</div>", unsafe_allow_html=True)
-        st.dataframe(stil_tabel(df_rec), use_container_width=True, hide_index=True, height=460)
+        st.dataframe(
+            stil_tabel(df_rec),
+            use_container_width=True,
+            hide_index=True,
+            height=460,
+            column_config={"Tiker": st.column_config.TextColumn("Tiker", pinned=True)}
+        )
         if excluse:
             st.caption(f"🚫 **Excluse automat din acest tabel (risc ridicat / fragmentare / suprapuneri):** {', '.join(excluse)}")
 
