@@ -78,19 +78,13 @@ PILONI_LUNARI = [
 ]
 
 def _cash_disponibil_xtb(dx, tx_tot):
-    if dx.empty:
-        return 0.0
-    if "_free_funds" in dx.columns:
-        ff = pd.to_numeric(dx["_free_funds"], errors="coerce").dropna()
-        if not ff.empty:
-            return max(0.0, float(ff.iloc[-1]))
-    if "_tip_raport" not in dx.columns:
+    if dx.empty or "_tip_raport" not in dx.columns:
         return 0.0
     cx = dx[dx["_tip_raport"] == "XTB Cash"].copy()
     if cx.empty:
         return 0.0
     cx = cx[cx["Type"].notna() & ~cx["Type"].astype(str).str.lower().str.contains("total", na=False)]
-    return max(0.0, float(num(cx["Amount"]).sum()))
+    return max(0.0, float(num(cx["Amount"]).sum()) - 1.15)
 
 def _calc_acumulat_zilnic(dx_plan):
     op = open_xtb(dx_plan)
