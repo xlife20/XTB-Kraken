@@ -78,7 +78,13 @@ PILONI_LUNARI = [
 ]
 
 def _cash_disponibil_xtb(dx, tx_tot):
-    if dx.empty or "_tip_raport" not in dx.columns:
+    if dx.empty:
+        return 0.0
+    if "_free_funds" in dx.columns:
+        ff = pd.to_numeric(dx["_free_funds"], errors="coerce").dropna()
+        if not ff.empty:
+            return max(0.0, float(ff.iloc[-1]))
+    if "_tip_raport" not in dx.columns:
         return 0.0
     cx = dx[dx["_tip_raport"] == "XTB Cash"].copy()
     if cx.empty:
