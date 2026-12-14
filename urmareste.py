@@ -34,6 +34,8 @@ def analiza_completa_10cap(raw_sym: str):
 
         p = float(getattr(tk.fast_info, "last_price", None) or close.iloc[-1])
         close = pd.concat([close.iloc[:-1], pd.Series([p], index=[close.index[-1]])])
+        mcap = float(getattr(tk.fast_info, "market_cap", 0.0) or 0.0)
+        shares = float(getattr(tk.fast_info, "shares", 0.0) or (mcap / p if p > 0 and mcap > 0 else 0.0))
 
         try:
             inf = tk.info or {}
@@ -56,53 +58,97 @@ def analiza_completa_10cap(raw_sym: str):
         sector = inf.get("sector") or "N/A"
         industrie = inf.get("industry") or "N/A"
 
-        # 1. Situatie financiara
-        rev_growth = float(inf.get("revenueGrowth") or 0.0)
-        earn_growth = float(inf.get("earningsGrowth") or 0.0)
-        profit_margin = float(inf.get("profitMargins") or 0.0)
-        op_margin = float(inf.get("operatingMargins") or 0.0)
-        fcf = float(inf.get("freeCashflow") or 0.0)
-        tot_debt = float(inf.get("totalDebt") or 0.0)
-        tot_cash = float(inf.get("totalCash") or 0.0)
-        de_ratio = float(inf.get("debtToEquity") or 0.0)
+        inc, bs, cf = pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+        try: inc = tk.financials if tk.financials is not None else pd.DataFrame()
+        except Exception: pass
+        try: bs = tk.balance_sheet if tk.balance_sheet is not None else pd.DataFrame()
+        except Exception: pass
+        try: cf = tk.cashflow if tk.cashflow is not None else pd.DataFrame()
+        except Exception: pass
+
+        def _val_fin(tbl, keys, col_idx=0):
+            if tbl.empty or tbl.shape[1] <= col_idx:
+                return 0.0
+            for k in keys:
+                if k in tbl.index:
+                    v = tbl.iloc[tbl.index.get_loc(k), col_idx]
+                    if pd.notna(v):
+                        return float(v)
+            return 0.0
+
+        rev_0 = _val_fin(inc, ["Total Revenue", "Operating Revenue"], 0)
+        rev_1 = _val_fin(inc, ["Total Revenue", "Operating Revenue"], 1)
+        net_0 = _val_fin(inc, ["Net Income", "Net Income Common Stockholders"], 0)
+        net_1 = _val_fin(inc, ["Net Income", "Net Income Common Stockholders"], 1)
+        op_inc_0 = _val_fin(inc, ["Operating Income", "EBIT"], 0)
+
+        tot_debt = float(inf.get("totalDebt") or _val_fin(bs, ["Total Debt", "Long Term Debt"], 0))
+        tot_cash = float(inf.get("totalCash") or _val_fin(bs, ["Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"], 0))
+        tot_eq = _val_fin(bs, ["Stockholders Equity", "Total Equity Gross Minority Interest"], 0)
+
+        ocf = _val_fin(cf, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"], 0)
+        capex = abs(_val_fin(cf, ["Capital Expenditure", "Purchase Of PPE"], 0))
+        fcf = float(inf.get("freeCashflow") or (ocf - capex if ocf != 0 else 0.0))
+
+        rev_growth = float(inf.get("revenueGrowth") or ((rev_0 - rev_1) / abs(rev_1) if rev_1 != 0 else 0.0))
+        earn_growth = float(inf.get("earningsGrowth") or ((net_0 - net_1) / abs(net_1) if net_1 != 0 else 0.0))
+        profit_margin = float(inf.get("profitMargins") or (net_0 / rev_0 if rev_0 > 0 else 0.0))
+        op_margin = float(inf.get("operatingMargins") or (op_inc_0 / rev_0 if rev_0 > 0 else 0.0))
+        de_ratio = float(inf.get("debtToEquity") or ((tot_debt / tot_eq * 100) if tot_eq > 0 else 0.0))
 
         fin_hist = []
-        try:
-            inc = tk.financials
-            if inc is not None and not inc.empty:
-                for col_dt in list(inc.columns)[:4]:
-                    an = str(col_dt)[:4]
-                    rev_v = inc.loc["Total Revenue", col_dt] if "Total Revenue" in inc.index else np.nan
-                    net_v = inc.loc["Net Income", col_dt] if "Net Income" in inc.index else np.nan
-                    fin_hist.append({
-                        "An": an,
-                        "Venituri (Mld)": round(float(rev_v) / 1e9, 2) if pd.notna(rev_v) else None,
-                        "Profit Net (Mld)": round(float(net_v) / 1e9, 2) if pd.notna(net_v) else None,
-                    })
-        except Exception:
-            pass
+        if not inc.empty:
+            for i in range(min(4, inc.shape[1])):
+                an = str(inc.columns[i])[:4]
+                rv = _val_fin(inc, ["Total Revenue", "Operating Revenue"], i)
+                nt = _val_fin(inc, ["Net Income", "Net Income Common Stockholders"], i)
+                fin_hist.append({
+                    "An": an,
+                    "Venituri (Mld)": round(rv / 1e9, 2) if rv != 0 else None,
+                    "Profit Net (Mld)": round(nt / 1e9, 2) if nt != 0 else None,
+                })
 
-        # 2. Evaluarea actiunii
-        pe = float(inf.get("trailingPE") or 0.0)
+        pe = float(inf.get("trailingPE") or (mcap / net_0 if (mcap > 0 and net_0 > 0) else 0.0))
         f_pe = float(inf.get("forwardPE") or 0.0)
-        ps = float(inf.get("priceToSalesTrailing12Months") or 0.0)
-        pb = float(inf.get("priceToBook") or 0.0)
-        peg = float(inf.get("pegRatio") or 0.0)
+        ps = float(inf.get("priceToSalesTrailing12Months") or (mcap / rev_0 if (mcap > 0 and rev_0 > 0) else 0.0))
+        pb = float(inf.get("priceToBook") or (mcap / tot_eq if (mcap > 0 and tot_eq > 0) else 0.0))
+        peg = float(inf.get("pegRatio") or (pe / (earn_growth * 100) if (pe > 0 and earn_growth > 0.01) else 0.0))
+
         target_mean = float(inf.get("targetMeanPrice") or 0.0)
         target_low = float(inf.get("targetLowPrice") or 0.0)
         target_high = float(inf.get("targetHighPrice") or 0.0)
+        if target_mean == 0.0:
+            try:
+                apt = tk.analyst_price_targets
+                if isinstance(apt, dict):
+                    target_mean = float(apt.get("mean") or 0.0)
+                    target_low = float(apt.get("low") or 0.0)
+                    target_high = float(apt.get("high") or 0.0)
+            except Exception:
+                pass
         upside = ((target_mean - p) / p * 100) if (target_mean > 0 and p > 0) else 0.0
 
-        # 3. Dividende
         div_rate = float(inf.get("dividendRate") or 0.0)
+        if div_rate == 0.0:
+            try:
+                divs_s = tk.dividends
+                if divs_s is not None and not divs_s.empty:
+                    cut = divs_s.index.max() - pd.Timedelta(days=366)
+                    div_rate = float(divs_s[divs_s.index >= cut].sum())
+            except Exception:
+                pass
+
         div_yield = float(inf.get("dividendYield") or 0.0)
         if 0 < div_yield < 0.25:
             div_yield_pct = div_yield * 100
         else:
             div_yield_pct = (div_rate / p * 100) if (p > 0 and div_rate > 0) else 0.0
-        payout = float(inf.get("payoutRatio") or 0.0) * 100
 
-        # 4. Analiza tehnica
+        eps = (net_0 / shares) if (shares > 0 and net_0 > 0) else (p / pe if pe > 0 else 0.0)
+        payout = float(inf.get("payoutRatio") or 0.0) * 100
+        if payout == 0.0 and div_rate > 0 and eps > 0:
+            payout = (div_rate / eps) * 100
+
         sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else p
         sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
         ema200 = float(close.ewm(span=200, adjust=False).mean().iloc[-1])
@@ -123,12 +169,26 @@ def analiza_completa_10cap(raw_sym: str):
         vol_ult = float(vol.iloc[-1]) if not vol.empty else 0.0
         vol_med = float(vol.rolling(20).mean().iloc[-1]) if len(vol) >= 20 else vol_ult
 
-        # 8. Institutional & Analisti
         inst_pct = float(inf.get("heldPercentInstitutions") or 0.0) * 100
         rec_key = str(inf.get("recommendationKey") or "N/A").upper()
         nr_analisti = int(inf.get("numberOfAnalystOpinions") or 0)
+        if nr_analisti == 0:
+            try:
+                rs_df = tk.recommendations_summary
+                if rs_df is not None and not rs_df.empty:
+                    r0 = rs_df.iloc[0]
+                    tot_op = int(r0.get("strongBuy", 0) + r0.get("buy", 0) + r0.get("hold", 0) + r0.get("sell", 0) + r0.get("strongSell", 0))
+                    if tot_op > 0:
+                        nr_analisti = tot_op
+                        if (r0.get("strongBuy", 0) + r0.get("buy", 0)) > tot_op * 0.5:
+                            rec_key = "BUY"
+                        elif (r0.get("sell", 0) + r0.get("strongSell", 0)) > tot_op * 0.4:
+                            rec_key = "SELL"
+                        else:
+                            rec_key = "HOLD"
+            except Exception:
+                pass
 
-        # --- SCORING 0 - 100 (8 piloni) ---
         s_fin = 7.5
         if rev_growth > 0.05: s_fin += 3.5
         elif rev_growth < 0: s_fin -= 3.5
@@ -144,7 +204,7 @@ def analiza_completa_10cap(raw_sym: str):
         s_prof = max(0.0, min(15.0, s_prof))
 
         s_dat = 5.0
-        if tot_cash > tot_debt: s_dat += 4.0
+        if tot_cash > tot_debt and tot_cash > 0: s_dat += 4.0
         elif de_ratio > 150: s_dat -= 3.5
         elif de_ratio > 80: s_dat -= 1.5
         else: s_dat += 2.0
@@ -185,7 +245,7 @@ def analiza_completa_10cap(raw_sym: str):
         s_teh = max(0.0, min(10.0, s_teh))
 
         s_risc = 6.0
-        riscuri_txt = []
+        riscuri_txt = list()
         if de_ratio > 120:
             s_risc -= 2.0
             riscuri_txt.append("Grad ridicat de îndatorare (D/E > 120%)")
@@ -202,17 +262,12 @@ def analiza_completa_10cap(raw_sym: str):
             riscuri_txt.append("Fără semnale majore de alertă financiară în indicatorii de bază")
         s_risc = max(0.0, min(10.0, s_risc))
 
-        scor_total = int(round(s_fin + s_prof + s_dat + s_div + s_eval + s_persp + s_teh + s_risc))
-        scor_total = max(0, min(100, scor_total))
+        scor_total = max(0, min(100, int(round(s_fin + s_prof + s_dat + s_div + s_eval + s_persp + s_teh + s_risc))))
 
-        if scor_total >= 80:
-            concluzie = "🟢 Companie foarte atractivă"
-        elif scor_total >= 65:
-            concluzie = "🟡 Companie bună"
-        elif scor_total >= 50:
-            concluzie = "🟠 Necesită atenție"
-        else:
-            concluzie = "🔴 Probleme / Risc ridicat"
+        if scor_total >= 80: concluzie = "🟢 Companie foarte atractivă"
+        elif scor_total >= 65: concluzie = "🟡 Companie bună"
+        elif scor_total >= 50: concluzie = "🟠 Necesită atenție"
+        else: concluzie = "🔴 Probleme / Risc ridicat"
 
         def _calif(v, mx):
             r = v / mx if mx else 0
@@ -239,7 +294,7 @@ def analiza_completa_10cap(raw_sym: str):
         return {
             "Tiker": sym,
             "Companie": nume,
-            "Sector": f"{sector} ({industrie})",
+            "Sector": f"{sector} ({industrie})" if sector != "N/A" else "N/A",
             "Preț curent": round(p, 4 if p < 5 else 2),
             "Mon.": mon.upper(),
             "Scor (0-100)": scor_total,
@@ -278,7 +333,7 @@ def analiza_completa_10cap(raw_sym: str):
 
 def _stil_tabel_urm(df: pd.DataFrame):
     def _col(s):
-        styles = []
+        styles = list()
         for v in s:
             if s.name == "Scor (0-100)" and pd.notna(v):
                 val = int(v)
@@ -356,7 +411,7 @@ def _render_fisa_10_capitole(item: dict):
 
 def render_urmareste():
     df_saved, sha = gh_get(FIS_URM)
-    tikere = df_saved["Tiker"].dropna().astype(str).str.strip().tolist() if (not df_saved.empty and "Tiker" in df_saved.columns) else []
+    tikere = df_saved["Tiker"].dropna().astype(str).str.strip().tolist() if (not df_saved.empty and "Tiker" in df_saved.columns) else list()
 
     c_in, c_add, c_del = st.columns([3.5, 1.1, 1.2])
     with c_in:
@@ -369,7 +424,7 @@ def render_urmareste():
     with c_add:
         btn_add = st.button("➕ Adaugă tiker", use_container_width=True)
     with c_del:
-        sel_rows = st.session_state.get("tbl_urm_df", {}).get("selection", {}).get("rows", [])
+        sel_rows = st.session_state.get("tbl_urm_df", {}).get("selection", {}).get("rows", list())
         btn_del = st.button("🗑️ Șterge selectat", use_container_width=True, disabled=(len(sel_rows) == 0))
 
     if btn_add and nou_txt.strip():
@@ -387,7 +442,7 @@ def render_urmareste():
             st.info("ℹ️ Simbolul există deja în listă.")
 
     if tikere:
-        rezultate = []
+        rezultate = list()
         with st.spinner("Se rulează analiza completă în 10 capitole..."):
             for tk in tikere:
                 r = analiza_completa_10cap(tk)
