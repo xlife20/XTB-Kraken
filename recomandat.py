@@ -1,9 +1,18 @@
+from datetime import datetime
 import pandas as pd, streamlit as st
 import streamlit.components.v1 as components
-from utils import gh_get, cur_xtb, info_live
+from utils import gh_get, cur_xtb, info_live, yf_sym
 from xtb import tbl_xtb, open_xtb
 
 REC_TABS = ["Recomandat", "Plan investiti"]
+
+RATA_ACUMULARE_AN = {
+    "VWCE.DE": 0.0190,
+    "SXR8.DE": 0.0130,
+    "SXRV.DE": 0.0065,
+    "XEON.DE": 0.0290,
+    "URNU.DE": 0.0080
+}
 
 ACTIUNI_PASTREAZA = {
     "NVO":     ("Acțiuni Calitate", 3.0, "🟢 Păstrează — Lider pharma, cash flow puternic (nu suplimenta încă)."),
@@ -60,6 +69,26 @@ PLANURI_INDIVIDUALE = [
     ("cupru uraniu", "URNU.DE", "Acumulare (Acc)", "🔴 Oprește / Vinde — Tematică volatilă uraniu")
 ]
 
+def _calc_acumulat_zilnic(dx_plan):
+    op = open_xtb(dx_plan)
+    if op.empty:
+        return {}
+    c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
+    dts = [c for c in op.columns if "open time" in str(c).lower()]
+    acum_map = {}
+    now = datetime.now()
+    for _, r in op.iterrows():
+        tk = yf_sym(str(r[c_tk]).strip())
+        rata = RATA_ACUMULARE_AN.get(tk, 0.0)
+        if rata <= 0:
+            continue
+        dt_raw = next((r[c] for c in dts if pd.notna(r[c])), None)
+        dt_p = pd.to_datetime(dt_raw, errors="coerce")
+        zile = max(0, (now - dt_p.to_pydatetime().replace(tzinfo=None)).days) if pd.notna(dt_p) else 0
+        val_inv = float(r["pu"]) if float(r["pu"]) > 0 else float(r["v"] * r["pr"])
+        acum_map[tk] = acum_map.get(tk, 0.0) + (val_inv * rata * (zile / 365.0))
+    return acum_map
+
 def _tabel_drag_html(df, inaltime=455):
     cols = [c for c in df.columns if not str(c).startswith("_")]
     ths = "".join(f"<th class='{'fix' if i == 0 else ('comp' if c == 'Companie' else '')}'>{c}</th>" for i, c in enumerate(cols))
@@ -80,6 +109,12 @@ def _tabel_drag_html(df, inaltime=455):
                 val = f"{v:.1f}"
             elif c == "vs SMA 200 %" and str(val).startswith("-"):
                 stl = "color:#f87171;font-weight:700;"
+            elif c == "Acumulat Zilnic (€)":
+                if isinstance(val, (int, float)) and val > 0:
+                    stl = "color:#38bdf8;font-weight:700;"
+                    val = f"+{val:.2f} €"
+                else:
+                    val = "—"
             elif c in ("Profit / Pierdere", "Rand. %"):
                 try:
                     vn = float(str(val).replace("%", "").replace("+", "").replace(",", ".").strip())
@@ -154,11 +189,12 @@ def _tabel_drag_html(df, inaltime=455):
     """
 
 def _zona_planuri_individuale(dx):
-    detineri = {}
+    detineri, acum_zilnic = {}, {}
     if not dx.empty:
         c_pr = next((c for c in dx.columns if "product" in str(c).lower() or "comment" in str(c).lower()), None)
         if c_pr:
             dx_plan = dx[(dx["_tip_raport"] != "XTB Open") | dx[c_pr].astype(str).str.lower().str.contains("plan", na=False)].copy()
+            acum_zilnic = _calc_acumulat_zilnic(dx_plan)
             tx_plan = tbl_xtb(dx_plan)
             if not tx_plan.empty:
                 for _, r in tx_plan.iterrows():
@@ -168,6 +204,7 @@ def _zona_planuri_individuale(dx):
     for nume_plan, tk, tip_div, status in PLANURI_INDIVIDUALE:
         r = detineri.get(tk)
         stare = "vinde" if status.startswith("🔴") else ("ok" if r is not None else "nou")
+        ac_val = round(acum_zilnic.get(tk, 0.0), 2)
         if r is not None:
             rows.append({
                 "Tiker": tk,
@@ -181,6 +218,7 @@ def _zona_planuri_individuale(dx):
                 "vs SMA 200 %": r["vs SMA 200 %"],
                 "Valoare investită": r["Valoare investită"],
                 "Valoare piață": r["Valoare piață"],
+                "Acumulat Zilnic (€)": ac_val,
                 "Profit / Pierdere": r["Profit / Pierdere"],
                 "Rand. %": r["Rand. %"],
                 "Decizie / Alocare": status,
@@ -200,6 +238,7 @@ def _zona_planuri_individuale(dx):
                 "vs SMA 200 %": dl["sma"],
                 "Valoare investită": 0.0,
                 "Valoare piață": 0.0,
+                "Acumulat Zilnic (€)": 0.0,
                 "Profit / Pierdere": 0.0,
                 "Rand. %": "+0.00%",
                 "Decizie / Alocare": status,
