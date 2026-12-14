@@ -29,7 +29,7 @@ def amp(df, tip):
 
 def cur_xtb(df):
     if df.empty or "_tip_raport" not in df.columns: return df
-    out = []
+    out = list()
     for tip, g in df.groupby("_tip_raport", sort=False):
         g = g.copy()
         if tip == "XTB Open":
@@ -88,3 +88,51 @@ def info_live(sym):
         if m == "GBp" or (sym.endswith(".L") and p > 100): p /= 100.0; m = "GBP"
         return {"nume": inf.get("longName") or inf.get("shortName") or sym, "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"), "mon": m.upper(), "p": p, "rsi": rsi, "sma": sma, "div": float(inf.get("dividendRate") or 0.0)}
     except Exception: return None
+
+def stil_tabel(df):
+    if df is None or df.empty:
+        return df
+
+    def _color_col(col):
+        nume = str(col.name)
+        styles = list()
+        for val in col:
+            s = ""
+            if pd.notna(val) and str(val).strip() not in ("", "—", "None", "nan"):
+                try:
+                    v_num = float(str(val).replace("%", "").replace("+", "").replace(",", ".").strip())
+                except Exception:
+                    v_num = None
+
+                if "RSI" in nume and v_num is not None:
+                    if v_num <= 30:
+                        s = "color: #34d399; font-weight: 700;"
+                    elif v_num >= 70:
+                        s = "color: #f87171; font-weight: 700;"
+                elif "SMA" in nume and v_num is not None:
+                    if v_num < 0:
+                        s = "color: #f87171; font-weight: 700;"
+                elif nume in ("Profit / Pierdere", "Rand. %", "Brut (€)", "Impozit (€)", "Net (€)") and v_num is not None:
+                    if v_num < 0:
+                        s = "color: #f87171; font-weight: 700;"
+                    elif v_num > 0:
+                        s = "color: #34d399; font-weight: 700;"
+            styles.append(s)
+        return styles
+
+    styler = df.style.apply(_color_col, axis=0)
+    fmt = {}
+    for c in df.columns:
+        if c == "RSI (14)":
+            fmt[c] = lambda x: f"{x:.1f}" if pd.notna(x) else "—"
+        elif c in ("Valoare investită", "Valoare piață", "Profit / Pierdere", "Divid.", "Divid. / an (Est.)", "Taxă (€)", "Total (€)", "Valoare (€)", "Brut (€)", "Impozit (€)", "Net (€)"):
+            fmt[c] = "{:.2f}"
+        elif c in ("Preț mediu", "Preț curent", "Preț (€)"):
+            fmt[c] = lambda x: f"{x:.4f}" if (pd.notna(x) and x < 5) else (f"{x:.2f}" if pd.notna(x) else "")
+        elif c in ("Acțiuni", "Recomp. Earn"):
+            fmt[c] = lambda x: f"{x:.4f}".rstrip("0").rstrip(".") if pd.notna(x) else ""
+        elif c in ("Cantit.", "Cantitate"):
+            fmt[c] = lambda x: f"{x:.6f}".rstrip("0").rstrip(".") if pd.notna(x) else ""
+    if fmt:
+        styler = styler.format(fmt, na_rep="—")
+    return styler
