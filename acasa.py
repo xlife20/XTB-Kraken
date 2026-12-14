@@ -34,12 +34,13 @@ def render_acasa(hr):
 
     frames = list()
     if not tx.empty:
-        x_sub = tx[["Tiker", "Companie", "Sector", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
+        x_sub = tx[["Tiker", "Companie", "Sector", "Preț curent", "Mon.", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
         x_sub["Platformă"] = "XTB"
         frames.append(x_sub)
     if not tk.empty:
-        k_sub = tk[["Tiker", "Monedă / Activ", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
+        k_sub = tk[["Tiker", "Monedă / Activ", "Preț curent", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
         k_sub = k_sub.rename(columns={"Monedă / Activ": "Companie"})
+        k_sub["Mon."] = "EUR"
         k_sub["Sector"] = "Crypto"
         k_sub["Platformă"] = "Kraken"
         frames.append(k_sub)
@@ -69,16 +70,31 @@ def render_acasa(hr):
     alerte = list()
     for _, r in all_df.iterrows():
         rsi = r["RSI (14)"]
-        if pd.notna(rsi) and (rsi <= 35 or rsi >= 70):
-            semnal = "🟢 Supravândut (RSI ≤ 35)" if rsi <= 35 else "🔴 Supracumpărat (RSI ≥ 70)"
-            alerte.append({"Tiker": r["Tiker"], "Sursă": r["Platformă"], "RSI (14)": round(float(rsi), 1), "vs SMA 200": r["vs SMA 200 %"] or "—", "Semnal": semnal})
+        if pd.notna(rsi) and (rsi <= 30 or rsi >= 70):
+            semnal = "🟢 Supravândut (RSI ≤ 30)" if rsi <= 30 else "🔴 Supracumpărat (RSI ≥ 70)"
+            alerte.append({
+                "Tiker": r["Tiker"],
+                "Sursă": r["Platformă"],
+                "Preț curent": f"{r['Preț curent']} {r['Mon.']}",
+                "RSI (14)": round(float(rsi), 1),
+                "vs SMA 200": r["vs SMA 200 %"] or "—",
+                "Semnal": semnal
+            })
     for w in st.session_state.get("watchlist", list()):
         yfs = yf_sym(w)
         if yfs not in set(all_df["Tiker"]):
             dl = info_live(yfs)
-            if dl and dl["rsi"] is not None and (dl["rsi"] <= 35 or dl["rsi"] >= 70):
-                semnal = "🟢 Supravândut (RSI ≤ 35)" if dl["rsi"] <= 35 else "🔴 Supracumpărat (RSI ≥ 70)"
-                alerte.append({"Tiker": yfs, "Sursă": "Urmărește", "RSI (14)": dl["rsi"], "vs SMA 200": dl["sma"] or "—", "Semnal": semnal})
+            if dl and dl["rsi"] is not None and (dl["rsi"] <= 30 or dl["rsi"] >= 70):
+                semnal = "🟢 Supravândut (RSI ≤ 30)" if dl["rsi"] <= 30 else "🔴 Supracumpărat (RSI ≥ 70)"
+                p_fmt = round(dl["p"], 4 if dl["p"] < 5 else 2)
+                alerte.append({
+                    "Tiker": yfs,
+                    "Sursă": "Urmărește",
+                    "Preț curent": f"{p_fmt} {dl['mon']}",
+                    "RSI (14)": dl["rsi"],
+                    "vs SMA 200": dl["sma"] or "—",
+                    "Semnal": semnal
+                })
 
     css = """
     <style>
@@ -117,5 +133,4 @@ def render_acasa(hr):
         if alerte:
             st.dataframe(pd.DataFrame(alerte), use_container_width=True, hide_index=True)
         else:
-            st.success("✅ Nicio poziție în zonă extremă (toate activele au RSI între 35 și 70).")
-
+            st.success("✅ Nicio poziție în zonă extremă (toate activele au RSI între 30 și 70).")
