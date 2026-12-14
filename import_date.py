@@ -59,14 +59,15 @@ def importa(fisiere):
             sl = str(sh).lower()
             if "txid" in cs:
                 et, fis = "KRAKEN", "date_kraken.csv"
-            elif "cash" in sl or "comment" in cs:
-                et, fis = "XTB Cash", "date_xtb.csv"
             elif "open" in sl:
                 et, fis = "XTB Open", "date_xtb.csv"
             elif "closed" in sl or "close price" in cs:
                 et, fis = "XTB Closed", "date_xtb.csv"
+            elif "cash" in sl or "comment" in cs:
+                et, fis = "XTB Cash", "date_xtb.csv"
             else:
                 et, fis = "NECUNOSCUT", ""
+
             if et == "NECUNOSCUT":
                 continue
             dfn["_cont"], dfn["_tip_raport"] = cnt, et
