@@ -1,7 +1,7 @@
 import pandas as pd, streamlit as st
 import streamlit.components.v1 as components
 from utils import gh_get, cur_xtb, info_live
-from xtb import tbl_xtb
+from xtb import tbl_xtb, open_xtb
 
 REC_TABS = ["Recomandat", "Plan investiti"]
 
@@ -21,6 +21,9 @@ ACTIUNI_PASTREAZA = {
     "TGT":     ("Acțiuni Dividende", 1.0, "🟢 Păstrează — Redresare a vânzărilor comparabile."),
     "ABF.L":   ("Acțiuni Calitate", 1.0, "🟢 Păstrează — Dividend sustenabil, bilanț conservator."),
     "SAB.MC":  ("Acțiuni Dividende", 0.5, "🟢 Păstrează — Poziție mică, randament bun al dividendului."),
+    "SPYD.DE": ("ETF Dividende (Cont)", 2.5, "🟢 Păstrează unitățile existente din contul principal."),
+    "VBTC.DE": ("Crypto ETN (Cont)", 3.5, "🟢 Păstrează (max 5% total crypto) — Expunere Bitcoin."),
+    "VETH.DE": ("Crypto ETN (Cont)", 1.5, "🟢 Păstrează (max 5% total crypto) — Expunere Ethereum."),
     "ARE":     ("REIT (Redus)", 1.5, "🟢 Păstrează redus la 1,5% (vinde 4 acțiuni) — FFO în scădere."),
     "LYB":     ("Ciclic (Redus)", 2.0, "🟢 Păstrează redus la 2% (vinde 3 acțiuni) — Companie ciclică la vârf."),
     "GLAD":    ("BDC (Redus)", 2.0, "🟢 Păstrează redus la 2% (vinde 6 acțiuni) — Acoperire subțire dividend."),
@@ -30,6 +33,7 @@ ACTIUNI_PASTREAZA = {
 
 ACTIUNI_VINDE = {
     "VT0P.DE": "🔴 VINDE — Crypto Leaders se suprapune inutil peste VBTC.DE și VETH.DE.",
+    "EGLN.L":  "🔴 VINDE — Aur în USD în contul principal, unifică în 4GLD.DE (EUR).",
     "CCCC":    "🔴 VINDE — Biotech speculativ fără venituri, risc ridicat.",
     "SOFI":    "🔴 VINDE — Poziție mică (1 acțiune), fără dividend.",
     "MPW":     "🔴 VINDE — Grad mare de îndatorare (8,7x EBITDA) și chiriași cu restanțe.",
@@ -43,21 +47,17 @@ ACTIUNI_VINDE = {
 }
 
 PLANURI_INDIVIDUALE = [
-    ("Plan Nou A · 100%", "VWCE.DE", "Acumulare (Acc)", "🟡 Nou (165 €/lună) — Nucleu global >3.500 companii (ISIN IE00BK5BQT80)"),
-    ("Plan Nou B · 100%", "XEON.DE", "Acumulare (1C)", "🟡 Nou (25 €/lună) — Rezervă lichiditate EUR Overnight (ISIN LU0290358497)"),
-    ("Plan 1 · 51802487", "SXR8.DE", "Acumulare (Acc)", "🟢 Păstrează (40 €/lună) — S&P 500 EUR, câștigul intră în preț"),
-    ("Plan 5 · 57358084", "VGWE.DE", "Distribuire (Dist)", "🟢 Păstrează (45 €/lună) — Plătește dividende cash trimestrial"),
-    ("Plan 6 · 57358085", "4GLD.DE", "Fără dividende", "🟢 Păstrează (25 €/lună) — Aur fizic EUR (0% schimb valutar)"),
-    ("Plan 4 · 57358078", "FGEA.DE", "Distribuire (Dist)", "🟢 Păstrează unitățile (oprește alimentările noi)"),
-    ("Cont Principal (ETF)", "SPYD.DE", "Distribuire (Dist)", "🟢 Păstrează unitățile existente (fără alimentări noi)"),
-    ("Cont Principal (Crypto)", "VBTC.DE", "Fără dividende", "🟢 Păstrează (max 5% total crypto) — Expunere Bitcoin"),
-    ("Cont Principal (Crypto)", "VETH.DE", "Fără dividende", "🟢 Păstrează (max 5% total crypto) — Expunere Ethereum"),
-    ("Plan 1 · 51802487", "SXRV.DE", "Acumulare (Acc)", "🔴 Oprește / Vinde — Se suprapune cu SXR8.DE și VWCE.DE"),
-    ("Plan 2 · 55455539", "SGLD.L", "Fără dividende", "🔴 Oprește / Vinde — Comision 0,5% FX (înlocuit de 4GLD.DE)"),
-    ("Cont Principal (Aur)", "EGLN.L", "Fără dividende", "🔴 Oprește / Vinde — Dublează aurul din 4GLD.DE"),
-    ("Plan 2 · 55455539", "ISLN.L", "Fără dividende", "🔴 Oprește / Vinde — Argint prea volatil"),
-    ("Plan 3 · 55455547", "COPX.L", "Distribuire (Dist)", "🔴 Oprește / Vinde — Tematică ciclică cupru"),
-    ("Plan 3 · 55455547", "URNU.DE", "Acumulare (Acc)", "🔴 Oprește / Vinde — Tematică volatilă uraniu")
+    ("Plan Nou A (100%)", "VWCE.DE", "Acumulare (Acc)", "🟡 Nou (165 €/lună) — Nucleu global >3.500 companii (ISIN IE00BK5BQT80)"),
+    ("Plan Nou B (100%)", "XEON.DE", "Acumulare (1C)", "🟡 Nou (25 €/lună) — Rezervă lichiditate EUR Overnight (ISIN LU0290358497)"),
+    ("sp500 nasdaq100", "SXR8.DE", "Acumulare (Acc)", "🟢 Păstrează (40 €/lună) — S&P 500 EUR, câștigul intră în preț"),
+    ("Plan 6 (VGWE)", "VGWE.DE", "Distribuire (Dist)", "🟢 Păstrează (45 €/lună) — Plătește dividende cash trimestrial"),
+    ("Plan 7 (4GLD)", "4GLD.DE", "Fără dividende", "🟢 Păstrează (25 €/lună) — Aur fizic EUR (0% schimb valutar)"),
+    ("Plan 5 (FGEA)", "FGEA.DE", "Distribuire (Dist)", "🟢 Păstrează unitățile (oprește alimentările noi)"),
+    ("sp500 nasdaq100", "SXRV.DE", "Acumulare (Acc)", "🔴 Oprește / Scoate din plan — Se suprapune cu SXR8.DE și VWCE.DE"),
+    ("aur argint", "SGLD.L", "Fără dividende", "🔴 Oprește / Vinde — Comision 0,5% FX (înlocuit de 4GLD.DE în EUR)"),
+    ("aur argint", "ISLN.L", "Fără dividende", "🔴 Oprește / Vinde — Argint prea volatil"),
+    ("cupru uraniu", "COPX.L", "Distribuire (Dist)", "🔴 Oprește / Vinde — Tematică ciclică cupru"),
+    ("cupru uraniu", "URNU.DE", "Acumulare (Acc)", "🔴 Oprește / Vinde — Tematică volatilă uraniu")
 ]
 
 def _tabel_drag_html(df, inaltime=455):
@@ -153,11 +153,16 @@ def _tabel_drag_html(df, inaltime=455):
     </script>
     """
 
-def _zona_planuri_individuale(tx):
+def _zona_planuri_individuale(dx):
     detineri = {}
-    if not tx.empty:
-        for _, r in tx.iterrows():
-            detineri[str(r["Tiker"]).upper()] = r
+    if not dx.empty:
+        c_pr = next((c for c in dx.columns if "product" in str(c).lower() or "comment" in str(c).lower()), None)
+        if c_pr:
+            dx_plan = dx[(dx["_tip_raport"] != "XTB Open") | dx[c_pr].astype(str).str.lower().str.contains("plan", na=False)].copy()
+            tx_plan = tbl_xtb(dx_plan)
+            if not tx_plan.empty:
+                for _, r in tx_plan.iterrows():
+                    detineri[str(r["Tiker"]).upper()] = r
 
     rows = list()
     for nume_plan, tk, tip_div, status in PLANURI_INDIVIDUALE:
@@ -167,7 +172,7 @@ def _zona_planuri_individuale(tx):
             rows.append({
                 "Tiker": tk,
                 "Companie": r["Companie"],
-                "Plan / Sursă": nume_plan,
+                "Plan XTB": nume_plan,
                 "Tip Câștig": tip_div,
                 "Acțiuni": r["Acțiuni"],
                 "Preț mediu": r["Preț mediu"],
@@ -186,7 +191,7 @@ def _zona_planuri_individuale(tx):
             rows.append({
                 "Tiker": tk,
                 "Companie": dl["nume"],
-                "Plan / Sursă": nume_plan,
+                "Plan XTB": nume_plan,
                 "Tip Câștig": tip_div,
                 "Acțiuni": 0.0,
                 "Preț mediu": 0.0,
@@ -208,14 +213,14 @@ def _zona_planuri_individuale(tx):
     tot_rand = (tot_prof / tot_inv * 100) if tot_inv > 0 else 0.0
 
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Investit în ETF / Planuri", f"{tot_inv:,.2f} €")
+    m1.metric("Investit în Planuri", f"{tot_inv:,.2f} €")
     m2.metric("Valoare Piață Live", f"{tot_pia:,.2f} €")
     m3.metric("Profit / Pierdere (€)", f"{tot_prof:+.2f} €")
     m4.metric("Randament Total (%)", f"{tot_rand:+.2f}%")
 
     c1, c2 = st.columns((2.2, 1))
     with c1:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>📋 Planuri & ETF-uri XTB (🟢 Păstrează | 🟡 Nou propus | 🔴 Oprește / Vinde)</div>", unsafe_allow_html=True)
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>📋 Planuri de Investiții XTB (🟢 Păstrează | 🟡 Nou propus | 🔴 Oprește / Vinde)</div>", unsafe_allow_html=True)
         components.html(_tabel_drag_html(df_pl, inaltime=435), height=445)
 
     with c2:
@@ -249,20 +254,20 @@ def render_recomandat(hr):
 
     raw_x, _ = gh_get("date_xtb.csv")
     dx = cur_xtb(raw_x)
-    tx = tbl_xtb(dx)
 
     if cur_r == "Plan investiti":
-        _zona_planuri_individuale(tx)
+        _zona_planuri_individuale(dx)
         return
 
-    etf_tikere = {x[1] for x in PLANURI_INDIVIDUALE}
+    tx = tbl_xtb(dx)
+    plan_tikere = {x[1] for x in PLANURI_INDIVIDUALE}
     tot_actual = float(tx["Valoare piață"].sum()) if not tx.empty else 0.0
 
     rows = list()
     if not tx.empty:
         for _, r in tx.iterrows():
             tk = str(r["Tiker"]).upper()
-            if tk in etf_tikere:
+            if tk in plan_tikere:
                 continue
             val_p = float(r["Valoare piață"])
             pond_act = (val_p / tot_actual * 100) if tot_actual > 0 else 0.0
@@ -309,5 +314,5 @@ def render_recomandat(hr):
     if not df_rec.empty:
         df_rec = df_rec.sort_values(["_ord", "Valoare piață"], ascending=[False, False]).drop(columns=["_ord"]).reset_index(drop=True)
 
-    st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Acțiuni Individuale XTB (🟢 Păstrează | 🔴 De vândut)</div>", unsafe_allow_html=True)
+    st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Cont Principal XTB (🟢 Păstrează | 🔴 De vândut)</div>", unsafe_allow_html=True)
     components.html(_tabel_drag_html(df_rec, inaltime=465), height=475)
