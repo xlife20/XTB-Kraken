@@ -23,7 +23,12 @@ def fmt_dt(raw):
     return (p.strftime("%Y-%m-%d %H:%M"), f"{p.day:02d} {LUNI[p.month]} {p.year}") if pd.notna(p) else (str(raw), str(raw)[:10])
 
 def amp(df, tip):
-    ks = ["Position", "ID", "Ticker", "Symbol", "Type", "Volume", "Open Price", "Open price", "Open Time (UTC)", "Open time", "Time", "Amount", "Comment", "txid"]
+    if tip == "XTB Open":
+        ks = ["_cont", "Instrument/Position", "Position", "Position ID", "Ticker"]
+    elif tip == "XTB Cash":
+        ks = ["_cont", "ID", "Time", "Type", "Amount"]
+    else:
+        ks = ["_cont", "Position ID", "ID", "Ticker", "Symbol", "Type", "Volume", "Open Price", "Open Time (UTC)", "Time", "Amount", "txid"]
     cs = [c for c in ks if c in df.columns] or [c for c in df.columns if not str(c).startswith("_")]
     return [hashlib.md5(f"{tip}|{'|'.join(x.strip() for x in r)}".encode()).hexdigest() for r in df[cs].fillna("").astype(str).values.tolist()]
 
@@ -35,7 +40,9 @@ def cur_xtb(df):
         if tip == "XTB Open":
             dts = [c for c in g.columns if "open time" in str(c).lower()]
             if dts: g = g[pd.concat([g[c].notna() & g[c].astype(str).str.strip().ne("") & g[c].astype(str).str.lower().ne("nan") for c in dts], axis=1).any(axis=1)]
-        if not g.empty: g["_k"] = amp(g, tip); out.append(g.drop_duplicates("_k", keep="last").drop(columns=["_k"]))
+        if not g.empty:
+            g["_k"] = amp(g, tip)
+            out.append(g.drop_duplicates("_k", keep="last").drop(columns=["_k"]))
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=df.columns)
 
 def prep_kr(df):
