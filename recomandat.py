@@ -187,3 +187,16 @@ def render_recomandat(hr):
         st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Plan Lunar de Consolidare</div>", unsafe_allow_html=True)
         buget = st.number_input("Buget lunar (€):", min_value=50, max_value=5000, value=300, step=25, key="rec_buget")
         plan = pd.DataFrame([
+            {"Instrument": "VWCE.DE (Global)", "Pondere": "55%", "Sumă (€)": round(buget * 0.55, 2)},
+            {"Instrument": "SXR8.DE (S&P 500)", "Pondere": "13.3%", "Sumă (€)": round(buget * 0.1333, 2)},
+            {"Instrument": "SPYD / FGEA (Divid.)", "Pondere": "11.7%", "Sumă (€)": round(buget * 0.1167, 2)},
+            {"Instrument": "XEON.DE (Lichiditate)", "Pondere": "8.3%", "Sumă (€)": round(buget * 0.0833, 2)},
+            {"Instrument": "SGLD.L (Aur)", "Pondere": "6.7%", "Sumă (€)": round(buget * 0.0667, 2)},
+            {"Instrument": "VBTC / VETH (Crypto)", "Pondere": "5.0%", "Sumă (€)": round(buget * 0.05, 2)}
+        ])
+        st.dataframe(plan, use_container_width=True, hide_index=True)
+        st.info(
+            "**De ce am adăugat VWCE.DE și XEON.DE:**\n"
+            "- **VWCE.DE** îți oferă diversificare globală instantă (peste 3.500 de companii) și reduce dependența de acțiuni individuale.\n"
+            "- **XEON.DE** îți creează rezerva de 5% lichiditate remunerată în EUR, protejată de fluctuațiile dobânzilor."
+        )
