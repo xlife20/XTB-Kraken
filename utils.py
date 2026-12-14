@@ -124,15 +124,15 @@ def stil_tabel(df):
     fmt = {}
     for c in df.columns:
         if c == "RSI (14)":
-            fmt[c] = lambda x: f"{x:.1f}" if pd.notna(x) else "—"
+            fmt[c] = lambda x: f"{x:.1f}" if isinstance(x, (int, float)) and pd.notna(x) else (str(x) if pd.notna(x) else "—")
         elif c in ("Valoare investită", "Valoare piață", "Profit / Pierdere", "Divid.", "Divid. / an (Est.)", "Taxă (€)", "Total (€)", "Valoare (€)", "Brut (€)", "Impozit (€)", "Net (€)"):
-            fmt[c] = "{:.2f}"
+            fmt[c] = lambda x: f"{x:.2f}" if isinstance(x, (int, float)) and pd.notna(x) else str(x)
         elif c in ("Preț mediu", "Preț curent", "Preț (€)"):
-            fmt[c] = lambda x: f"{x:.4f}" if (pd.notna(x) and x < 5) else (f"{x:.2f}" if pd.notna(x) else "")
+            fmt[c] = lambda x: (f"{x:.4f}" if x < 5 else f"{x:.2f}") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
         elif c in ("Acțiuni", "Recomp. Earn"):
-            fmt[c] = lambda x: f"{x:.4f}".rstrip("0").rstrip(".") if pd.notna(x) else ""
+            fmt[c] = lambda x: f"{x:.4f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
         elif c in ("Cantit.", "Cantitate"):
-            fmt[c] = lambda x: f"{x:.6f}".rstrip("0").rstrip(".") if pd.notna(x) else ""
+            fmt[c] = lambda x: f"{x:.6f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
     if fmt:
         styler = styler.format(fmt, na_rep="—")
     return styler
