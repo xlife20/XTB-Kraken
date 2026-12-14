@@ -10,11 +10,11 @@ def _extrage_free_funds(ex, nm):
         for r in range(min(30, len(d0))):
             for c in range(d0.shape[1]):
                 txt = str(d0.iloc[r, c]).lower().strip()
-                if any(k in txt for k in ("free funds", "fonduri libere", "fondos libres")):
-                    for dr in range(0, 3):
+                if any(k in txt for k in ("free funds", "fondos libres", "efectivo", "disponible", "fonduri")):
+                    for dr in range(0, 4):
                         for dc in range(0, 6):
                             if r + dr < len(d0) and c + dc < d0.shape[1]:
-                                raw_v = str(d0.iloc[r + dr, c + dc]).replace("\xa0", "").replace(" ", "").replace(",", ".")
+                                raw_v = str(d0.iloc[r + dr, c + dc]).upper().replace("EUR", "").replace("\xa0", "").replace(" ", "").replace(",", ".")
                                 val = pd.to_numeric(raw_v, errors="coerce")
                                 if pd.notna(val) and float(val) > 0:
                                     return float(val)
