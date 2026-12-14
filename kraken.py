@@ -1,5 +1,5 @@
 import pandas as pd, streamlit as st, yfinance as yf
-from utils import gh_get, prep_kr, fmt_dt, info_live
+from utils import gh_get, prep_kr, fmt_dt, info_live, stil_tabel
 
 KR_TABS = ["Portofoliu", "BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR", "Depunere"]
 
@@ -89,7 +89,7 @@ def kraken_cards_html(dk):
         rsi, sma = (row["RSI (14)"], row["vs SMA 200 %"]) if row is not None else (dl["rsi"], dl["sma"])
         pond = (val / tot * 100) if tot > 0 else 0.0; sp = sp_m.get(p, {"pts": "0,14 100,14", "chg": 0.0})
         cc, cp = "#34d399" if sp["chg"] >= 0 else "#f87171", "#34d399" if prof >= 0 else "#f87171"
-        cr = "#34d399" if (rsi is not None and rsi < 30) else ("#f87171" if (rsi is not None and rsi > 70) else "#93c5fd")
+        cr = "#34d399" if (rsi is not None and rsi <= 30) else ("#f87171" if (rsi is not None and rsi >= 70) else "#93c5fd")
         p_fmt = f"{pc:,.4f}" if pc < 5 else f"{pc:,.2f}"
         pm_fmt = f"{pm:,.4f}" if (0 < pm < 5) else f"{pm:,.2f}"
         rsi_txt = f"{rsi:.1f}" if rsi is not None else "—"
@@ -111,10 +111,11 @@ def render_kraken(hr):
     if cur_k:
         if not dk.empty:
             if cur_k == "Portofoliu":
-                st.dataframe(tbl_kraken(dk), use_container_width=True, hide_index=True)
+                st.dataframe(stil_tabel(tbl_kraken(dk)), use_container_width=True, hide_index=True)
             elif cur_k == "Depunere":
-                st.dataframe(tbl_kraken_dep(dk), use_container_width=True, hide_index=True)
+                st.dataframe(stil_tabel(tbl_kraken_dep(dk)), use_container_width=True, hide_index=True)
             else:
-                st.dataframe(tbl_kraken_ist(dk, cur_k), use_container_width=True, hide_index=True)
+                st.dataframe(stil_tabel(tbl_kraken_ist(dk, cur_k)), use_container_width=True, hide_index=True)
     else:
         st.markdown(kraken_cards_html(dk), unsafe_allow_html=True)
+
