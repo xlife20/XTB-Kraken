@@ -80,15 +80,11 @@ PILONI_LUNARI = [
 def _cash_disponibil_xtb(dx, tx_tot):
     if dx.empty or "_tip_raport" not in dx.columns:
         return 0.0
-    cx = dx[dx["_tip_raport"] == "XTB Cash"]
+    cx = dx[dx["_tip_raport"] == "XTB Cash"].copy()
     if cx.empty:
         return 0.0
-    tc = cx["Type"].astype(str).str.lower()
-    dep = float(num(cx[tc.str.contains("deposit")]["Amount"]).clip(lower=0).sum())
-    ret = float(abs(num(cx[tc.str.contains("withdraw|payout")]["Amount"]).sum()))
-    div = float(num(cx[tc.str.contains("divident|dividend|withholding")]["Amount"]).sum())
-    inv = float(tx_tot["Valoare investită"].sum()) if not tx_tot.empty else 0.0
-    return max(0.0, dep - ret + div - inv)
+    cx = cx[cx["Type"].notna() & ~cx["Type"].astype(str).str.lower().str.contains("total", na=False)]
+    return max(0.0, float(num(cx["Amount"]).sum()))
 
 def _calc_acumulat_zilnic(dx_plan):
     op = open_xtb(dx_plan)
