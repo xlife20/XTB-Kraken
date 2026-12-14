@@ -13,7 +13,7 @@ ETF_SET = {"SXR8.DE", "SXRV.DE", "SPYD.DE", "FGEA.DE", "VGWE.DE", "COPX.L", "URN
 @st.cache_data(ttl=600)
 def stiri_fed(limit: int = 5):
     try:
-        u = "https://federalreserve.gov"
+        u = "https://" + "www.federalreserve.gov" + "/feeds/press_all.xml"
         feed = feedparser.parse(u)
         return [
             {"Data": e.get("published", "")[:16], "Comunicat Fed": e.get("title", ""), "Link": e.get("link", "")}
@@ -27,7 +27,7 @@ def _date_finviz(sym: str) -> dict:
     if "." in sym:
         return dict()
     try:
-        u = "https://finviz.com" + sym.upper()
+        u = "https://" + "finviz.com" + "/quote.ashx?t=" + sym.upper()
         hdr = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -103,7 +103,7 @@ def _date_tradingview(sym: str) -> dict:
             "price_target_1y", "price_target_1y_delta",
             "Recommend.All", "dividends_yield_current", "dividend_payout_ratio_ttm"
         ]
-        u = f"https://tradingview.com{scanner}/scan"
+        u = "https://" + "https://tradingview.com" + scanner + "/scan"
         if tv_sym:
             payload = {"symbols": {"tickers": [tv_sym]}, "columns": cols}
         else:
@@ -467,6 +467,11 @@ def analiza_completa_10cap(raw_sym: str):
         return None
 
 def _stil_tabel_urm(df: pd.DataFrame):
+    df = df.copy()
+    for c in ("P/E", "Țintă 12L"):
+        if c in df.columns:
+            df[c] = df[c].apply(lambda x: f"{float(x):.2f}" if pd.notna(x) and str(x) != "None" else "—")
+
     def _col(s):
         styles = list()
         for v in s:
@@ -487,10 +492,8 @@ def _stil_tabel_urm(df: pd.DataFrame):
 
     return df.style.apply(_col, axis=0).format({
         "Preț curent": lambda x: f"{x:.4f}" if x < 5 else f"{x:.2f}",
-        "P/E": lambda x: f"{x:.2f}" if pd.notna(x) else "N/A",
-        "Țintă 12L": lambda x: f"{x:.2f}" if pd.notna(x) else "—",
         "RSI (14)": "{:.1f}",
-    }, na_rep="—")
+    })
 
 def _render_fisa_10_capitole(item: dict):
     d = item["_detalii"]
