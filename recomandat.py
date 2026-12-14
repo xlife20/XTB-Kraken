@@ -417,6 +417,8 @@ def render_recomandat(hr):
     st.markdown(hr, unsafe_allow_html=True)
 
     if not cur_r:
+        from sumar_recomandat import render_sumar_recomandat
+        render_sumar_recomandat(ACTIUNI_PASTREAZA, TINTE_ETF_PLAN, ACTIUNI_VINDE)
         return
 
     raw_x, _ = gh_get("date_xtb.csv")
