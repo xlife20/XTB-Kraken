@@ -1,4 +1,4 @@
-import pandas as pd, plotly.graph_objects as go, streamlit as st
+import pandas as pd, streamlit as st
 from utils import gh_get, cur_xtb, info_live, num
 from xtb import tbl_xtb
 
@@ -103,35 +103,17 @@ def render_sumar_recomandat(pastreaza_dict, etf_dict, vinde_dict):
 
     c1, c2 = st.columns((1.25, 1))
     with c1:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:4px;'>📊 Structura Actuală vs. Țintă pe Termen Lung (%)</div>", unsafe_allow_html=True)
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>📊 Structura Actuală vs. Țintă pe Termen Lung (%)</div>", unsafe_allow_html=True)
         cats = list(CATEGORII_TINTA.keys())
-        act_pct = [round((val_cat[c] / val_validat * 100), 1) if val_validat > 0 else 0.0 for c in cats]
-        tinta_pct = [CATEGORII_TINTA[c] for c in cats]
-
-        fig = go.Figure()
-        fig.add_trace(go.Bar(
-            name="Actual %", x=cats, y=act_pct,
-            marker_color="#38bdf8", text=[f"{v:.1f}%" for v in act_pct], textposition="outside"
-        ))
-        fig.add_trace(go.Bar(
-            name="Țintă %", x=cats, y=tinta_pct,
-            marker_color="#34d399", text=[f"{v:.0f}%" for v in tinta_pct], textposition="outside"
-        ))
-        fig.update_layout(
-            barmode="group",
-            height=340,
-            margin=dict(l=10, r=10, t=25, b=10),
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(14,22,36,0.8)",
-            font=dict(color="#e2e8f0", size=11),
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-            yaxis=dict(range=[0, max(max(act_pct or [0]), max(tinta_pct)) + 8], gridcolor="#1e293b", title=""),
-            xaxis=dict(tickangle=-15)
-        )
-        st.plotly_chart(fig, use_container_width=True)
+        df_chart = pd.DataFrame({
+            "Categorie": cats,
+            "Actual %": [round((val_cat[c] / val_validat * 100), 1) if val_validat > 0 else 0.0 for c in cats],
+            "Țintă %": [CATEGORII_TINTA[c] for c in cats]
+        }).set_index("Categorie")
+        st.bar_chart(df_chart, color=["#38bdf8", "#34d399"], height=315)
 
     with c2:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:4px;'>🔥 Top Oportunități pe Retroceso Acum</div>", unsafe_allow_html=True)
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🔥 Top Oportunități pe Retroceso Acum</div>", unsafe_allow_html=True)
         if oportunitati:
             df_op = pd.DataFrame(oportunitati).drop(columns=["_scor"]).head(7)
             st.dataframe(df_op, use_container_width=True, hide_index=True, height=315)
