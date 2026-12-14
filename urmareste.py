@@ -12,38 +12,42 @@ FIS_URM = "urmareste.csv"
 @st.cache_data(ttl=600)
 def stiri_fed(limit: int = 5):
     try:
-        feed = feedparser.parse("https://federalreserve.gov")
+        u = "https://" + "www.federalreserve.gov/feeds/press_all.xml"
+        feed = feedparser.parse(u)
         return [
             {"Data": e.get("published", "")[:16], "Comunicat Fed": e.get("title", ""), "Link": e.get("link", "")}
             for e in feed.entries[:limit]
         ]
     except Exception:
-        return []
+        return list()
 
 @st.cache_data(ttl=300)
 def _date_finviz(sym: str) -> dict:
     if "." in sym:
-        return {}
+        return dict()
     try:
-        url = f"https://finviz.com{sym.upper()}"
-        hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-        r = requests.get(url, headers=hdr, timeout=8)
+        u = "https://" + "https://finviz.com" + sym.upper()
+        hdr = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+        r = requests.get(u, headers=hdr, timeout=10)
         if r.status_code != 200:
-            return {}
+            return dict()
         html = r.text
-        out = {}
+        out = dict()
 
         sec_m = re.findall(r'class="tab-link"[^>]*>([^<]+)</a>', html)
         if len(sec_m) >= 2:
             out["sector"] = sec_m[0].strip()
             out["industrie"] = sec_m[1].strip()
 
-        pairs = re.findall(r'<td[^>]*class="snapshot-td2-cp"[^>]*>(.*?)</td>\s*<td[^>]*class="snapshot-td2"[^>]*>(.*?)</td>', html, re.S)
-        kv = {}
-        for k, v in pairs:
-            k_clean = re.sub(r"<[^>]+>", "", k).strip()
-            v_clean = re.sub(r"<[^>]+>", "", v).strip()
-            kv[k_clean] = v_clean
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", html, re.S)
+        tds_clean = [re.sub(r"<[^>]+>", "", x).strip() for x in tds]
+        kv = dict()
+        for i in range(len(tds_clean) - 1):
+            if tds_clean[i] in ("P/E", "Forward P/E", "PEG", "P/S", "P/B", "Target Price", "Inst Own", "Dividend %", "Payout", "Recom"):
+                kv[tds_clean[i]] = tds_clean[i + 1]
 
         def _f(key):
             val = kv.get(key, "-").replace("%", "").replace(",", "").strip()
@@ -69,29 +73,24 @@ def _date_finviz(sym: str) -> dict:
             else: out["rec_key"] = "SELL"
         return out
     except Exception:
-        return {}
+        return dict()
 
 @st.cache_data(ttl=300)
 def _date_tradingview(sym: str) -> dict:
     try:
         s_up = sym.upper()
         if s_up.endswith(".DE"):
-            tv_sym = f"XETR:{s_up[:-3]}"
-            scanner = "germany"
+            tv_sym, scanner = f"XETR:{s_up[:-3]}", "germany"
         elif s_up.endswith(".L"):
-            tv_sym = f"LSE:{s_up[:-2]}"
-            scanner = "uk"
+            tv_sym, scanner = f"LSE:{s_up[:-2]}", "uk"
         elif s_up.endswith(".PA"):
-            tv_sym = f"EURONEXT:{s_up[:-3]}"
-            scanner = "france"
+            tv_sym, scanner = f"EURONEXT:{s_up[:-3]}", "france"
         elif s_up.endswith(".MC"):
-            tv_sym = f"BME:{s_up[:-3]}"
-            scanner = "spain"
+            tv_sym, scanner = f"BME:{s_up[:-3]}", "spain"
         elif "." not in s_up:
-            tv_sym = None
-            scanner = "america"
+            tv_sym, scanner = None, "america"
         else:
-            return {}
+            return dict()
 
         cols = [
             "name", "description", "sector", "industry",
@@ -100,7 +99,7 @@ def _date_tradingview(sym: str) -> dict:
             "price_target_average", "price_target_low", "price_target_high",
             "Recommend.All", "dividends_yield", "dividend_payout_ratio_ttm"
         ]
-        url = f"https://tradingview.com{scanner}/scan"
+        u = "https://" + f"https://tradingview.com{scanner}/scan"
         if tv_sym:
             payload = {"symbols": {"tickers": [tv_sym]}, "columns": cols}
         else:
@@ -109,15 +108,15 @@ def _date_tradingview(sym: str) -> dict:
                 "columns": cols,
                 "range": [0, 3]
             }
-        r = requests.post(url, json=payload, timeout=8)
+        r = requests.post(u, json=payload, timeout=10)
         if r.status_code != 200:
-            return {}
-        data = r.json().get("data", [])
+            return dict()
+        data = r.json().get("data", list())
         if not data:
-            return {}
-        d = data[0].get("d", [])
+            return dict()
+        d = data[0].get("d", list())
         if len(d) < len(cols):
-            return {}
+            return dict()
 
         rec_val = d[11]
         rec_str = "N/A"
@@ -143,7 +142,7 @@ def _date_tradingview(sym: str) -> dict:
             "payout": float(d[13] or 0.0),
         }
     except Exception:
-        return {}
+        return dict()
 
 @st.cache_data(ttl=300)
 def analiza_completa_10cap(raw_sym: str):
@@ -164,11 +163,6 @@ def analiza_completa_10cap(raw_sym: str):
         mcap = float(getattr(tk.fast_info, "market_cap", 0.0) or 0.0)
         shares = float(getattr(tk.fast_info, "shares", 0.0) or (mcap / p if p > 0 and mcap > 0 else 0.0))
 
-        try:
-            inf = tk.info or {}
-        except Exception:
-            inf = {}
-
         fv = _date_finviz(sym)
         tv = _date_tradingview(sym)
 
@@ -176,7 +170,7 @@ def analiza_completa_10cap(raw_sym: str):
         if sym.upper() in usd_uk:
             mon = "USD"
         else:
-            mon = str(inf.get("currency") or getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
+            mon = str(getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
             if mon == "GBp" or (sym.endswith(".L") and p > 100):
                 p /= 100.0
                 close /= 100.0
@@ -184,9 +178,9 @@ def analiza_completa_10cap(raw_sym: str):
                 low /= 100.0
                 mon = "GBP"
 
-        nume = inf.get("longName") or inf.get("shortName") or tv.get("nume") or sym
-        sector = inf.get("sector") or fv.get("sector") or tv.get("sector") or "N/A"
-        industrie = inf.get("industry") or fv.get("industrie") or tv.get("industrie") or "N/A"
+        nume = tv.get("nume") or sym
+        sector = fv.get("sector") or tv.get("sector") or "N/A"
+        industrie = fv.get("industrie") or tv.get("industrie") or "N/A"
 
         inc, bs, cf = pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
         try: inc = tk.financials if tk.financials is not None else pd.DataFrame()
@@ -212,19 +206,19 @@ def analiza_completa_10cap(raw_sym: str):
         net_1 = _val_fin(inc, ["Net Income", "Net Income Common Stockholders"], 1)
         op_inc_0 = _val_fin(inc, ["Operating Income", "EBIT"], 0)
 
-        tot_debt = float(inf.get("totalDebt") or _val_fin(bs, ["Total Debt", "Long Term Debt"], 0))
-        tot_cash = float(inf.get("totalCash") or _val_fin(bs, ["Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"], 0))
+        tot_debt = _val_fin(bs, ["Total Debt", "Long Term Debt"], 0)
+        tot_cash = _val_fin(bs, ["Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"], 0)
         tot_eq = _val_fin(bs, ["Stockholders Equity", "Total Equity Gross Minority Interest"], 0)
 
         ocf = _val_fin(cf, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"], 0)
         capex = abs(_val_fin(cf, ["Capital Expenditure", "Purchase Of PPE"], 0))
-        fcf = float(inf.get("freeCashflow") or (ocf - capex if ocf != 0 else 0.0))
+        fcf = (ocf - capex) if ocf != 0 else 0.0
 
-        rev_growth = float(inf.get("revenueGrowth") or ((rev_0 - rev_1) / abs(rev_1) if rev_1 != 0 else 0.0))
-        earn_growth = float(inf.get("earningsGrowth") or ((net_0 - net_1) / abs(net_1) if net_1 != 0 else 0.0))
-        profit_margin = float(inf.get("profitMargins") or (net_0 / rev_0 if rev_0 > 0 else 0.0))
-        op_margin = float(inf.get("operatingMargins") or (op_inc_0 / rev_0 if rev_0 > 0 else 0.0))
-        de_ratio = float(inf.get("debtToEquity") or ((tot_debt / tot_eq * 100) if tot_eq > 0 else 0.0))
+        rev_growth = ((rev_0 - rev_1) / abs(rev_1)) if rev_1 != 0 else 0.0
+        earn_growth = ((net_0 - net_1) / abs(net_1)) if net_1 != 0 else 0.0
+        profit_margin = (net_0 / rev_0) if rev_0 > 0 else 0.0
+        op_margin = (op_inc_0 / rev_0) if rev_0 > 0 else 0.0
+        de_ratio = ((tot_debt / tot_eq) * 100) if tot_eq > 0 else 0.0
 
         fin_hist = list()
         if not inc.empty:
@@ -238,51 +232,35 @@ def analiza_completa_10cap(raw_sym: str):
                     "Profit Net (Mld)": round(nt / 1e9, 2) if nt != 0 else None,
                 })
 
-        pe = float(inf.get("trailingPE") or fv.get("pe") or tv.get("pe") or (mcap / net_0 if (mcap > 0 and net_0 > 0) else 0.0))
-        f_pe = float(inf.get("forwardPE") or fv.get("f_pe") or tv.get("f_pe") or 0.0)
-        ps = float(inf.get("priceToSalesTrailing12Months") or fv.get("ps") or tv.get("ps") or (mcap / rev_0 if (mcap > 0 and rev_0 > 0) else 0.0))
-        pb = float(inf.get("priceToBook") or fv.get("pb") or tv.get("pb") or (mcap / tot_eq if (mcap > 0 and tot_eq > 0) else 0.0))
-        peg = float(inf.get("pegRatio") or fv.get("peg") or (pe / (earn_growth * 100) if (pe > 0 and earn_growth > 0.01) else 0.0))
+        pe = float(fv.get("pe") or tv.get("pe") or (mcap / net_0 if (mcap > 0 and net_0 > 0) else 0.0))
+        f_pe = float(fv.get("f_pe") or tv.get("f_pe") or 0.0)
+        ps = float(fv.get("ps") or tv.get("ps") or (mcap / rev_0 if (mcap > 0 and rev_0 > 0) else 0.0))
+        pb = float(fv.get("pb") or tv.get("pb") or (mcap / tot_eq if (mcap > 0 and tot_eq > 0) else 0.0))
+        peg = float(fv.get("peg") or (pe / (earn_growth * 100) if (pe > 0 and earn_growth > 0.01) else 0.0))
 
-        target_mean = float(inf.get("targetMeanPrice") or fv.get("target_mean") or tv.get("target_mean") or 0.0)
-        target_low = float(inf.get("targetLowPrice") or tv.get("target_low") or 0.0)
-        target_high = float(inf.get("targetHighPrice") or tv.get("target_high") or 0.0)
-        if target_mean == 0.0:
-            try:
-                apt = tk.analyst_price_targets
-                if isinstance(apt, dict):
-                    target_mean = float(apt.get("mean") or 0.0)
-                    target_low = float(apt.get("low") or 0.0)
-                    target_high = float(apt.get("high") or 0.0)
-            except Exception:
-                pass
+        target_mean = float(fv.get("target_mean") or tv.get("target_mean") or 0.0)
+        target_low = float(tv.get("target_low") or 0.0)
+        target_high = float(tv.get("target_high") or 0.0)
         upside = ((target_mean - p) / p * 100) if (target_mean > 0 and p > 0) else 0.0
 
-        div_rate = float(inf.get("dividendRate") or 0.0)
-        if div_rate == 0.0:
-            try:
-                divs_s = tk.dividends
-                if divs_s is not None and not divs_s.empty:
-                    cut = divs_s.index.max() - pd.Timedelta(days=366)
-                    div_rate = float(divs_s[divs_s.index >= cut].sum())
-            except Exception:
-                pass
+        div_rate = 0.0
+        try:
+            divs_s = tk.dividends
+            if divs_s is not None and not divs_s.empty:
+                cut = divs_s.index.max() - pd.Timedelta(days=366)
+                div_rate = float(divs_s[divs_s.index >= cut].sum())
+        except Exception:
+            pass
 
-        div_yield = float(inf.get("dividendYield") or 0.0)
-        if 0 < div_yield < 0.25:
-            div_yield_pct = div_yield * 100
-        elif div_rate > 0 and p > 0:
+        if div_rate > 0 and p > 0:
             div_yield_pct = (div_rate / p) * 100
         else:
             div_yield_pct = float(fv.get("div_yield_pct") or tv.get("div_yield_pct") or 0.0)
-
-        if div_rate == 0.0 and div_yield_pct > 0 and p > 0:
-            div_rate = p * (div_yield_pct / 100.0)
+            if div_yield_pct > 0 and p > 0:
+                div_rate = p * (div_yield_pct / 100.0)
 
         eps = (net_0 / shares) if (shares > 0 and net_0 > 0) else (p / pe if pe > 0 else 0.0)
-        payout = float(inf.get("payoutRatio") or 0.0) * 100
-        if payout == 0.0:
-            payout = float(fv.get("payout") or tv.get("payout") or ((div_rate / eps * 100) if (div_rate > 0 and eps > 0) else 0.0))
+        payout = float(fv.get("payout") or tv.get("payout") or ((div_rate / eps * 100) if (div_rate > 0 and eps > 0) else 0.0))
 
         sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else p
         sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
@@ -304,25 +282,8 @@ def analiza_completa_10cap(raw_sym: str):
         vol_ult = float(vol.iloc[-1]) if not vol.empty else 0.0
         vol_med = float(vol.rolling(20).mean().iloc[-1]) if len(vol) >= 20 else vol_ult
 
-        inst_pct = float(inf.get("heldPercentInstitutions") or 0.0) * 100
-        if inst_pct == 0.0:
-            inst_pct = float(fv.get("inst_pct") or 0.0)
-
-        rec_key = str(inf.get("recommendationKey") or "").upper()
-        if not rec_key or rec_key == "NONE":
-            rec_key = fv.get("rec_key") or tv.get("rec_key") or "N/A"
-
-        nr_analisti = int(inf.get("numberOfAnalystOpinions") or 0)
-        if nr_analisti == 0:
-            try:
-                rs_df = tk.recommendations_summary
-                if rs_df is not None and not rs_df.empty:
-                    r0 = rs_df.iloc[0]
-                    tot_op = int(r0.get("strongBuy", 0) + r0.get("buy", 0) + r0.get("hold", 0) + r0.get("sell", 0) + r0.get("strongSell", 0))
-                    if tot_op > 0:
-                        nr_analisti = tot_op
-            except Exception:
-                pass
+        inst_pct = float(fv.get("inst_pct") or 0.0)
+        rec_key = fv.get("rec_key") or tv.get("rec_key") or "N/A"
 
         # --- SCORING 0 - 100 ---
         s_fin = 7.5
@@ -462,7 +423,7 @@ def analiza_completa_10cap(raw_sym: str):
                 "macd": macd_val, "macd_sig": macd_s,
                 "suport": suport_60d, "rezistenta": rezistenta_60d,
                 "vol_ult": vol_ult, "vol_med": vol_med,
-                "inst_pct": inst_pct, "rec_key": rec_key, "nr_analisti": nr_analisti,
+                "inst_pct": inst_pct, "rec_key": rec_key,
                 "riscuri": riscuri_txt,
                 "zona_acumulare_min": round(min(suport_60d, sma200 * 0.96), 2),
                 "zona_acumulare_max": round(min(p, sma50), 2) if p > sma50 else round(p * 1.02, 2),
@@ -551,9 +512,8 @@ def _render_fisa_10_capitole(item: dict):
 
         st.markdown("#### 8. Analiza instituțională")
         inst_txt = f"{d['inst_pct']:.1f}% din acțiuni" if d["inst_pct"] > 0 else "Indisponibil"
-        op_txt = f" ({d['nr_analisti']} opinii)" if d["nr_analisti"] > 0 else ""
         st.markdown(f"- **Deținere instituțională:** {inst_txt}")
-        st.markdown(f"- **Consens analiști{op_txt}:** **{d['rec_key']}**")
+        st.markdown(f"- **Consens analiști:** **{d['rec_key']}**")
 
         st.markdown("#### 9. Riscuri identificate")
         for r in d["riscuri"]:
