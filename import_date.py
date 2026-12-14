@@ -64,6 +64,7 @@ def importa(fisiere):
                 comb, ad = dfn, len(dfn)
             if ad > 0:
                 if gh_save(fis, comb, sha):
+                    gh_get.clear()
                     msgs.append(f"✅ **{et}**: +{ad} achiziții noi salvate")
                 else:
                     ok_all = False
@@ -83,4 +84,3 @@ def render_import():
             st.session_state.err = not ok
             st.session_state.imp = not ok
             st.rerun()
-
