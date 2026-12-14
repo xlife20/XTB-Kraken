@@ -8,11 +8,13 @@ import yfinance as yf
 from utils import gh_get, gh_save, yf_sym
 
 FIS_URM = "urmareste.csv"
+ETF_SET = {"SXR8.DE", "SXRV.DE", "SPYD.DE", "FGEA.DE", "VGWE.DE", "COPX.L", "URNU.DE", "SGLD.L", "ISLN.L", "EGLN.L", "4GLD.DE", "VBTC.DE", "VETH.DE", "VT0P.DE"}
 
 @st.cache_data(ttl=600)
 def stiri_fed(limit: int = 5):
     try:
-        feed = feedparser.parse("https://federalreserve.gov")
+        u = "https://federalreserve.gov"
+        feed = feedparser.parse(u)
         return [
             {"Data": e.get("published", "")[:16], "Comunicat Fed": e.get("title", ""), "Link": e.get("link", "")}
             for e in feed.entries[:limit]
@@ -29,7 +31,6 @@ def _date_finviz(sym: str) -> dict:
         hdr = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
             "Referer": "https://finviz.com",
         }
         r = requests.get(u, headers=hdr, timeout=10)
@@ -88,6 +89,8 @@ def _date_tradingview(sym: str) -> dict:
             tv_sym, scanner = f"EURONEXT:{s_up[:-3]}", "france"
         elif s_up.endswith(".MC"):
             tv_sym, scanner = f"BME:{s_up[:-3]}", "spain"
+        elif s_up.endswith(".MI"):
+            tv_sym, scanner = f"MIL:{s_up[:-3]}", "italy"
         elif "." not in s_up:
             tv_sym, scanner = None, "america"
         else:
@@ -152,7 +155,7 @@ def analiza_completa_10cap(raw_sym: str):
     try:
         tk = yf.Ticker(sym)
         df = tk.history(period="2y")
-        if df.empty or len(df) < 50:
+        if df.empty or len(df) < 30:
             return None
 
         close = df["Close"].dropna()
@@ -168,7 +171,8 @@ def analiza_completa_10cap(raw_sym: str):
         fv = _date_finviz(sym)
         tv = _date_tradingview(sym)
 
-        usd_uk = {"SGLD.L", "ISLN.L", "COPX.L"}
+        usd_uk = {"SGLD.L", "ISLN.L", "COPX.L", "EGLN.L"}
+        is_gbp_pence = False
         if sym.upper() in usd_uk:
             mon = "USD"
         else:
@@ -179,18 +183,20 @@ def analiza_completa_10cap(raw_sym: str):
                 high /= 100.0
                 low /= 100.0
                 mon = "GBP"
+                is_gbp_pence = True
 
         nume = tv.get("nume") or sym
         sector = fv.get("sector") or tv.get("sector") or "N/A"
         industrie = fv.get("industrie") or tv.get("industrie") or "N/A"
 
         inc, bs, cf = pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
-        try: inc = tk.financials if tk.financials is not None else pd.DataFrame()
-        except Exception: pass
-        try: bs = tk.balance_sheet if tk.balance_sheet is not None else pd.DataFrame()
-        except Exception: pass
-        try: cf = tk.cashflow if tk.cashflow is not None else pd.DataFrame()
-        except Exception: pass
+        if sym.upper() not in ETF_SET:
+            try: inc = tk.financials if tk.financials is not None else pd.DataFrame()
+            except Exception: pass
+            try: bs = tk.balance_sheet if tk.balance_sheet is not None else pd.DataFrame()
+            except Exception: pass
+            try: cf = tk.cashflow if tk.cashflow is not None else pd.DataFrame()
+            except Exception: pass
 
         def _val_fin(tbl, keys, col_idx=0):
             if tbl.empty or tbl.shape[1] <= col_idx:
@@ -234,15 +240,18 @@ def analiza_completa_10cap(raw_sym: str):
                     "Profit Net (Mld)": round(nt / 1e9, 2) if nt != 0 else None,
                 })
 
-        pe = float(fv.get("pe") or tv.get("pe") or (mcap / net_0 if (mcap > 0 and net_0 > 0) else 0.0))
+        pe_calc = (mcap / net_0) if (mcap > 0 and net_0 > 0) else 0.0
+        if is_gbp_pence and pe_calc > 200:
+            pe_calc /= 100.0
+        pe = float(fv.get("pe") or tv.get("pe") or pe_calc)
         f_pe = float(fv.get("f_pe") or tv.get("f_pe") or 0.0)
         ps = float(fv.get("ps") or tv.get("ps") or (mcap / rev_0 if (mcap > 0 and rev_0 > 0) else 0.0))
         pb = float(fv.get("pb") or tv.get("pb") or (mcap / tot_eq if (mcap > 0 and tot_eq > 0) else 0.0))
         peg = float(fv.get("peg") or (pe / (earn_growth * 100) if (pe > 0 and earn_growth > 0.01) else 0.0))
 
         target_mean = float(fv.get("target_mean") or tv.get("target_mean") or 0.0)
-        target_low = 0.0
-        target_high = 0.0
+        if is_gbp_pence and target_mean > p * 20:
+            target_mean /= 100.0
         upside = ((target_mean - p) / p * 100) if (target_mean > 0 and p > 0) else 0.0
 
         div_rate = 0.0
@@ -251,6 +260,8 @@ def analiza_completa_10cap(raw_sym: str):
             if divs_s is not None and not divs_s.empty:
                 cut = divs_s.index.max() - pd.Timedelta(days=366)
                 div_rate = float(divs_s[divs_s.index >= cut].sum())
+                if is_gbp_pence or (sym.endswith(".L") and div_rate > p * 0.5):
+                    div_rate /= 100.0
         except Exception:
             pass
 
@@ -286,108 +297,128 @@ def analiza_completa_10cap(raw_sym: str):
 
         inst_pct = float(fv.get("inst_pct") or 0.0)
         rec_key = fv.get("rec_key") or tv.get("rec_key") or "N/A"
+        is_etf = sym.upper() in ETF_SET
 
-        # --- SCORING 0 - 100 ---
-        s_fin = 7.5
-        if rev_growth > 0.05: s_fin += 3.5
-        elif rev_growth < 0: s_fin -= 3.5
-        if fcf > 0: s_fin += 4.0
-        else: s_fin -= 4.0
-        s_fin = max(0.0, min(15.0, s_fin))
+        if is_etf:
+            s_teh = 50.0
+            if p > sma50: s_teh += 15.0
+            else: s_teh -= 15.0
+            if p > sma200: s_teh += 15.0
+            else: s_teh -= 15.0
+            if 35 <= rsi <= 65: s_teh += 10.0
+            elif rsi < 30: s_teh += 15.0
+            if macd_val > macd_s: s_teh += 10.0
+            scor_total = max(0, min(100, int(round(s_teh))))
+            concluzie = "📦 ETF / ETC (Evaluare tehnică)"
+            tabel_8 = [
+                {"Indicator": "Tip activ", "Evaluare": "Fond / Marfă (Fără bilanț de companie)"},
+                {"Indicator": "Tendință SMA 50", "Evaluare": "Peste SMA 50" if p > sma50 else "Sub SMA 50"},
+                {"Indicator": "Tendință SMA 200", "Evaluare": "Peste SMA 200" if p > sma200 else "Sub SMA 200"},
+                {"Indicator": "Momentum RSI / MACD", "Evaluare": f"RSI {rsi:.1f} | MACD {'Pozitiv' if macd_val > macd_s else 'Negativ'}"},
+            ]
+            riscuri_txt = ["Activ de tip ETF/ETC — se evaluează pe tendință și costuri de administrare, nu pe bilanț contabil"]
+            s_fin = s_prof = s_dat = s_div = s_eval = s_persp = s_risc = 0.0
+        else:
+            s_fin = 7.5
+            if rev_growth > 0.05: s_fin += 3.5
+            elif rev_growth < 0: s_fin -= 3.5
+            if fcf > 0: s_fin += 4.0
+            else: s_fin -= 4.0
+            s_fin = max(0.0, min(15.0, s_fin))
 
-        s_prof = 7.5
-        if profit_margin > 0.15: s_prof += 4.0
-        elif profit_margin > 0.05: s_prof += 2.0
-        elif profit_margin < 0: s_prof -= 5.0
-        if op_margin > 0.15: s_prof += 3.5
-        s_prof = max(0.0, min(15.0, s_prof))
+            s_prof = 7.5
+            if profit_margin > 0.15: s_prof += 4.0
+            elif profit_margin > 0.05: s_prof += 2.0
+            elif profit_margin < 0: s_prof -= 5.0
+            if op_margin > 0.15: s_prof += 3.5
+            s_prof = max(0.0, min(15.0, s_prof))
 
-        s_dat = 5.0
-        if tot_cash > tot_debt and tot_cash > 0: s_dat += 4.0
-        elif de_ratio > 150: s_dat -= 3.5
-        elif de_ratio > 80: s_dat -= 1.5
-        else: s_dat += 2.0
-        s_dat = max(0.0, min(10.0, s_dat))
+            s_dat = 5.0
+            if tot_cash > tot_debt and tot_cash > 0: s_dat += 4.0
+            elif de_ratio > 150: s_dat -= 3.5
+            elif de_ratio > 80: s_dat -= 1.5
+            else: s_dat += 2.0
+            s_dat = max(0.0, min(10.0, s_dat))
 
-        s_div = 5.0
-        if div_yield_pct >= 3.0: s_div += 5.0
-        elif div_yield_pct >= 1.5: s_div += 3.0
-        elif div_yield_pct > 0: s_div += 1.5
-        if 0 < payout <= 70: s_div += 5.0
-        elif payout > 90 or (div_yield_pct > 0 and net_0 < 0): s_div -= 3.0
-        s_div = max(0.0, min(15.0, s_div))
+            s_div = 5.0
+            if div_yield_pct >= 3.0: s_div += 5.0
+            elif div_yield_pct >= 1.5: s_div += 3.0
+            elif div_yield_pct > 0: s_div += 1.5
+            if 0 < payout <= 70: s_div += 5.0
+            elif payout > 90 or (div_yield_pct > 0 and net_0 < 0): s_div -= 3.0
+            s_div = max(0.0, min(15.0, s_div))
 
-        s_eval = 7.5
-        if 0 < pe <= 16: s_eval += 4.0
-        elif 16 < pe <= 25: s_eval += 1.5
-        elif pe > 35: s_eval -= 3.5
-        elif net_0 < 0: s_eval -= 2.5
-        if 0 < peg <= 1.5: s_eval += 3.5
-        elif peg > 2.5: s_eval -= 2.0
-        s_eval = max(0.0, min(15.0, s_eval))
+            s_eval = 7.5
+            if 0 < pe <= 16: s_eval += 4.0
+            elif 16 < pe <= 25: s_eval += 1.5
+            elif pe > 35: s_eval -= 3.5
+            elif net_0 < 0: s_eval -= 2.5
+            if 0 < peg <= 1.5: s_eval += 3.5
+            elif peg > 2.5: s_eval -= 2.0
+            s_eval = max(0.0, min(15.0, s_eval))
 
-        s_persp = 5.0
-        if upside >= 15: s_persp += 3.5
-        elif upside > 0: s_persp += 1.5
-        elif upside < -5: s_persp -= 2.5
-        if rec_key in ("STRONG_BUY", "BUY"): s_persp += 1.5
-        s_persp = max(0.0, min(10.0, s_persp))
+            s_persp = 5.0
+            if upside >= 15: s_persp += 3.5
+            elif upside > 0: s_persp += 1.5
+            elif upside < -5: s_persp -= 2.5
+            if rec_key in ("STRONG_BUY", "BUY"): s_persp += 1.5
+            s_persp = max(0.0, min(10.0, s_persp))
 
-        s_teh = 5.0
-        if p > sma50: s_teh += 1.5
-        else: s_teh -= 1.5
-        if p > sma200: s_teh += 1.5
-        else: s_teh -= 1.5
-        if 35 <= rsi <= 65: s_teh += 1.0
-        elif rsi < 30: s_teh += 1.5
-        elif rsi > 72: s_teh -= 1.5
-        if macd_val > macd_s: s_teh += 1.0
-        s_teh = max(0.0, min(10.0, s_teh))
+            s_teh = 5.0
+            if p > sma50: s_teh += 1.5
+            else: s_teh -= 1.5
+            if p > sma200: s_teh += 1.5
+            else: s_teh -= 1.5
+            if 35 <= rsi <= 65: s_teh += 1.0
+            elif rsi < 30: s_teh += 1.5
+            elif rsi > 72: s_teh -= 1.5
+            if macd_val > macd_s: s_teh += 1.0
+            s_teh = max(0.0, min(10.0, s_teh))
 
-        s_risc = 6.0
-        riscuri_txt = list()
-        if de_ratio > 120:
-            s_risc -= 2.0
-            riscuri_txt.append("Grad ridicat de îndatorare (D/E > 120%)")
-        if rev_growth < 0:
-            s_risc -= 2.0
-            riscuri_txt.append("Scădere a veniturilor față de anul anterior")
-        if net_0 < 0:
-            s_risc -= 1.5
-            riscuri_txt.append("Profit net negativ în ultimul exercițiu financiar")
-        if payout > 85:
-            s_risc -= 1.5
-            riscuri_txt.append("Payout Ratio ridicat (>85%) - risc asupra dividendului")
-        if p < sma200:
-            s_risc -= 1.0
-            riscuri_txt.append("Tendință descendentă pe termen lung (sub SMA 200)")
-        if not riscuri_txt:
-            riscuri_txt.append("Fără semnale majore de alertă financiară în indicatorii de bază")
-        s_risc = max(0.0, min(10.0, s_risc))
+            s_risc = 6.0
+            riscuri_txt = list()
+            if de_ratio > 120:
+                s_risc -= 2.0
+                riscuri_txt.append("Grad ridicat de îndatorare (D/E > 120%)")
+            if rev_growth < 0:
+                s_risc -= 2.0
+                riscuri_txt.append("Scădere a veniturilor față de anul anterior")
+            if net_0 < 0:
+                s_risc -= 1.5
+                riscuri_txt.append("Profit net negativ în ultimul exercițiu financiar")
+            if payout > 85:
+                s_risc -= 1.5
+                riscuri_txt.append("Payout Ratio ridicat (>85%) - risc asupra dividendului")
+            if p < sma200:
+                s_risc -= 1.0
+                riscuri_txt.append("Tendință descendentă pe termen lung (sub SMA 200)")
+            if not riscuri_txt:
+                riscuri_txt.append("Fără semnale majore de alertă financiară în indicatorii de bază")
+            s_risc = max(0.0, min(10.0, s_risc))
 
-        scor_total = max(0, min(100, int(round(s_fin + s_prof + s_dat + s_div + s_eval + s_persp + s_teh + s_risc))))
+            scor_total = max(0, min(100, int(round(s_fin + s_prof + s_dat + s_div + s_eval + s_persp + s_teh + s_risc))))
 
-        if scor_total >= 80: concluzie = "🟢 Companie foarte atractivă"
-        elif scor_total >= 65: concluzie = "🟡 Companie bună"
-        elif scor_total >= 50: concluzie = "🟠 Necesită atenție"
-        else: concluzie = "🔴 Probleme / Risc ridicat"
+            if scor_total >= 80: concluzie = "🟢 Companie foarte atractivă"
+            elif scor_total >= 65: concluzie = "🟡 Companie bună"
+            elif scor_total >= 50: concluzie = "🟠 Necesită atenție"
+            else: concluzie = "🔴 Probleme / Risc ridicat"
 
-        def _calif(v, mx):
-            r = v / mx if mx else 0
-            if r >= 0.75: return f"Puternic ({v:.1f}/{mx:.0f})"
-            if r >= 0.50: return f"Bun / Mediu ({v:.1f}/{mx:.0f})"
-            return f"Slab ({v:.1f}/{mx:.0f})"
+            def _calif(v, mx):
+                r = v / mx if mx else 0
+                if r >= 0.75: return f"Puternic ({v:.1f}/{mx:.0f})"
+                if r >= 0.50: return f"Bun / Mediu ({v:.1f}/{mx:.0f})"
+                return f"Slab ({v:.1f}/{mx:.0f})"
 
-        tabel_8 = [
-            {"Indicator": "1. Situație financiară", "Evaluare": _calif(s_fin, 15)},
-            {"Indicator": "2. Profitabilitate", "Evaluare": _calif(s_prof, 15)},
-            {"Indicator": "3. Datorii", "Evaluare": _calif(s_dat, 10)},
-            {"Indicator": "4. Dividende", "Evaluare": _calif(s_div, 15)},
-            {"Indicator": "5. Evaluare bursieră", "Evaluare": _calif(s_eval, 15)},
-            {"Indicator": "6. Perspective", "Evaluare": _calif(s_persp, 10)},
-            {"Indicator": "7. Analiză tehnică", "Evaluare": _calif(s_teh, 10)},
-            {"Indicator": "8. Riscuri", "Evaluare": _calif(s_risc, 10)},
-        ]
+            tabel_8 = [
+                {"Indicator": "1. Situație financiară", "Evaluare": _calif(s_fin, 15)},
+                {"Indicator": "2. Profitabilitate", "Evaluare": _calif(s_prof, 15)},
+                {"Indicator": "3. Datorii", "Evaluare": _calif(s_dat, 10)},
+                {"Indicator": "4. Dividende", "Evaluare": _calif(s_div, 15)},
+                {"Indicator": "5. Evaluare bursieră", "Evaluare": _calif(s_eval, 15)},
+                {"Indicator": "6. Perspective", "Evaluare": _calif(s_persp, 10)},
+                {"Indicator": "7. Analiză tehnică", "Evaluare": _calif(s_teh, 10)},
+                {"Indicator": "8. Riscuri", "Evaluare": _calif(s_risc, 10)},
+            ]
 
         cagr_est = max(0.04, min(0.15, (earn_growth if earn_growth > 0 else 0.06)))
         p_1y = target_mean if target_mean > 0 else p * (1 + cagr_est)
@@ -397,7 +428,7 @@ def analiza_completa_10cap(raw_sym: str):
         return {
             "Tiker": sym,
             "Companie": nume,
-            "Sector": f"{sector} ({industrie})" if sector != "N/A" else "N/A",
+            "Sector": f"{sector} ({industrie})" if sector != "N/A" else ("ETF / ETC" if is_etf else "N/A"),
             "Preț curent": round(p, 4 if p < 5 else 2),
             "Mon.": mon.upper(),
             "Scor (0-100)": scor_total,
@@ -419,7 +450,7 @@ def analiza_completa_10cap(raw_sym: str):
                 "de_ratio": de_ratio,
                 "net_neg": net_0 < 0,
                 "pe": pe, "f_pe": f_pe, "ps": ps, "pb": pb, "peg": peg,
-                "target_low": target_low, "target_mean": target_mean, "target_high": target_high,
+                "target_mean": target_mean,
                 "div_rate": div_rate, "div_yield_pct": div_yield_pct, "payout": payout,
                 "sma50": sma50, "sma200": sma200, "ema200": ema200,
                 "macd": macd_val, "macd_sig": macd_s,
@@ -469,7 +500,7 @@ def _render_fisa_10_capitole(item: dict):
 
     c_t8, c_fin = st.columns([1, 1.3])
     with c_t8:
-        st.markdown("#### Rezumat Evaluare (8 Piloni)")
+        st.markdown("#### Rezumat Evaluare")
         st.dataframe(pd.DataFrame(d["tabel_8"]), use_container_width=True, hide_index=True)
     with c_fin:
         st.markdown("#### 1. Situația financiară")
@@ -486,10 +517,8 @@ def _render_fisa_10_capitole(item: dict):
         peg_txt = f"{d['peg']:.2f}" if d["peg"] > 0 else "N/A"
         st.markdown(f"- **P/E curent:** {pe_txt} | **Forward P/E:** {fpe_txt} | **PEG Ratio:** {peg_txt}")
         st.markdown(f"- **P/S:** {d['ps']:.2f} | **P/B:** {d['pb']:.2f}")
-        if d["target_mean"] > 0:
-            st.markdown(f"- **Preț țintă analiști:** Mediu **{d['target_mean']:.2f} {mon}**")
-        else:
-            st.markdown("- **Preț țintă analiști:** Indisponibil")
+        t_txt = f"Mediu **{d['target_mean']:.2f} {mon}**" if d["target_mean"] > 0 else "Indisponibil"
+        st.markdown(f"- **Preț țintă analiști:** {t_txt}")
 
         st.markdown("#### 3. Dividende")
         st.markdown(f"- **Dividend anual / acțiune:** {d['div_rate']:.2f} {mon} (**Randament:** {d['div_yield_pct']:.2f}%)")
@@ -560,13 +589,14 @@ def render_urmareste():
 
     if tikere:
         rezultate = list()
-        with st.spinner("Se rulează analiza multi-sursă (Yahoo + Finviz + TradingView)..."):
+        with st.spinner("Se rulează analiza multi-sursă..."):
             for tk in tikere:
                 r = analiza_completa_10cap(tk)
                 if r:
                     rezultate.append(r)
 
         if rezultate:
+            rezultate.sort(key=lambda x: x["Scor (0-100)"], reverse=True)
             cols_tabel = ["Tiker", "Companie", "Preț curent", "Mon.", "Scor (0-100)", "Concluzie", "P/E", "Divid. %", "Țintă 12L", "Potențial %", "RSI (14)"]
             df_res = pd.DataFrame([{k: x[k] for k in cols_tabel} for x in rezultate])
 
@@ -580,7 +610,7 @@ def render_urmareste():
                 else:
                     st.error("❌ Eroare la ștergerea din urmareste.csv.")
 
-            st.caption("💡 Selectează un rând din tabel pentru a vedea **analiza completă în 10 capitole** sau pentru a-l șterge.")
+            st.caption("💡 Sortat descrescător după **Scor (0–100)**. Selectează un rând pentru a vedea **analiza completă în 10 capitole** sau pentru a-l șterge.")
             st.dataframe(
                 _stil_tabel_urm(df_res),
                 use_container_width=True,
