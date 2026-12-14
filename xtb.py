@@ -1,6 +1,7 @@
 from datetime import datetime
 import pandas as pd, streamlit as st
 from utils import LUNI, gh_get, num, cur_xtb, yf_sym, fx_live, fx_ist, info_live, stil_tabel
+from urmareste import render_urmareste
 
 XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
 
@@ -155,9 +156,6 @@ def fil_xtb(df_raw, tab):
     if tab == "Plan Investitii" and not op.empty and c_tk:
         c_pr = "Product" if "Product" in op.columns else next((c for c in op.columns if "comment" in str(c).lower() or "plan" in str(c).lower()), None)
         return t[t["Tiker"].isin({yf_sym(str(r[c_tk]).strip()) for _, r in op.iterrows() if "plan" in str(r.get(c_pr, "")).lower()})].reset_index(drop=True) if c_pr else t.iloc[0:0]
-    if tab == "Urmareste":
-        rows = [{"Tiker": yf_sym(s), "Companie": dl["nume"], "Preț curent": round(dl["p"], 4 if dl["p"] < 5 else 2), "Mon.": dl["mon"], "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"]} for s in st.session_state.get("watchlist", list()) if (dl := info_live(yf_sym(s)))]
-        return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["Tiker", "Companie", "Preț curent", "Mon.", "RSI (14)", "vs SMA 200 %"])
     return t
 
 @st.fragment
@@ -219,16 +217,10 @@ def render_xtb(hr):
     st.markdown(hr, unsafe_allow_html=True)
     if cur_t:
         if cur_t == "Urmareste":
-            c1, c2 = st.columns([4, 1])
-            with c1:
-                nk = st.text_input("Adaugă tiker:", key="wl_in", label_visibility="collapsed", placeholder="Adaugă tiker la Urmărește (ex: AAPL.US, NVDA.US)...")
-            with c2:
-                if st.button("➕ Adaugă", use_container_width=True) and nk.strip():
-                    if nk.strip().upper() not in st.session_state.watchlist:
-                        st.session_state.watchlist.append(nk.strip().upper())
-                    st.rerun()
-        dx, _ = gh_get("date_xtb.csv")
-        if cur_t == "Dividente" and not dx.empty:
-            zona_dividente(*tbl_div(dx))
-        elif not dx.empty or cur_t == "Urmareste":
-            st.dataframe(stil_tabel(fil_xtb(dx, cur_t)), use_container_width=True, hide_index=True)
+            render_urmareste()
+        else:
+            dx, _ = gh_get("date_xtb.csv")
+            if cur_t == "Dividente" and not dx.empty:
+                zona_dividente(*tbl_div(dx))
+            elif not dx.empty:
+                st.dataframe(stil_tabel(fil_xtb(dx, cur_t)), use_container_width=True, hide_index=True)
