@@ -12,8 +12,7 @@ FIS_URM = "urmareste.csv"
 @st.cache_data(ttl=600)
 def stiri_fed(limit: int = 5):
     try:
-        u = "https://" + "www.federalreserve.gov/feeds/press_all.xml"
-        feed = feedparser.parse(u)
+        feed = feedparser.parse("https://federalreserve.gov")
         return [
             {"Data": e.get("published", "")[:16], "Comunicat Fed": e.get("title", ""), "Link": e.get("link", "")}
             for e in feed.entries[:limit]
@@ -26,10 +25,12 @@ def _date_finviz(sym: str) -> dict:
     if "." in sym:
         return dict()
     try:
-        u = "https://" + "https://finviz.com" + sym.upper()
+        u = "https://finviz.com" + sym.upper()
         hdr = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
+            "Referer": "https://finviz.com",
         }
         r = requests.get(u, headers=hdr, timeout=10)
         if r.status_code != 200:
@@ -96,19 +97,22 @@ def _date_tradingview(sym: str) -> dict:
             "name", "description", "sector", "industry",
             "price_earnings_ttm", "price_earnings_forward_fy",
             "price_sales_ratio", "price_book_fq",
-            "price_target_average", "price_target_low", "price_target_high",
-            "Recommend.All", "dividends_yield", "dividend_payout_ratio_ttm"
+            "price_target_1y", "price_target_1y_delta",
+            "Recommend.All", "dividends_yield_current", "dividend_payout_ratio_ttm"
         ]
-        u = "https://" + f"https://tradingview.com{scanner}/scan"
+        u = f"https://tradingview.com{scanner}/scan"
         if tv_sym:
             payload = {"symbols": {"tickers": [tv_sym]}, "columns": cols}
         else:
             payload = {
-                "filter": [{"left": "name", "operation": "equal", "right": s_up}],
+                "filter": [
+                    {"left": "name", "operation": "equal", "right": s_up},
+                    {"left": "exchange", "operation": "in_range", "right": ["NYSE", "NASDAQ", "AMEX"]}
+                ],
                 "columns": cols,
-                "range": [0, 3]
+                "range": [0, 2]
             }
-        r = requests.post(u, json=payload, timeout=10)
+        r = requests.post(u, json=payload, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
         if r.status_code != 200:
             return dict()
         data = r.json().get("data", list())
@@ -118,7 +122,7 @@ def _date_tradingview(sym: str) -> dict:
         if len(d) < len(cols):
             return dict()
 
-        rec_val = d[11]
+        rec_val = d[10]
         rec_str = "N/A"
         if isinstance(rec_val, (int, float)):
             if rec_val >= 0.5: rec_str = "STRONG_BUY"
@@ -135,11 +139,9 @@ def _date_tradingview(sym: str) -> dict:
             "ps": float(d[6] or 0.0),
             "pb": float(d[7] or 0.0),
             "target_mean": float(d[8] or 0.0),
-            "target_low": float(d[9] or 0.0),
-            "target_high": float(d[10] or 0.0),
             "rec_key": rec_str,
-            "div_yield_pct": float(d[12] or 0.0),
-            "payout": float(d[13] or 0.0),
+            "div_yield_pct": float(d[11] or 0.0),
+            "payout": float(d[12] or 0.0),
         }
     except Exception:
         return dict()
@@ -239,8 +241,8 @@ def analiza_completa_10cap(raw_sym: str):
         peg = float(fv.get("peg") or (pe / (earn_growth * 100) if (pe > 0 and earn_growth > 0.01) else 0.0))
 
         target_mean = float(fv.get("target_mean") or tv.get("target_mean") or 0.0)
-        target_low = float(tv.get("target_low") or 0.0)
-        target_high = float(tv.get("target_high") or 0.0)
+        target_low = 0.0
+        target_high = 0.0
         upside = ((target_mean - p) / p * 100) if (target_mean > 0 and p > 0) else 0.0
 
         div_rate = 0.0
@@ -485,8 +487,7 @@ def _render_fisa_10_capitole(item: dict):
         st.markdown(f"- **P/E curent:** {pe_txt} | **Forward P/E:** {fpe_txt} | **PEG Ratio:** {peg_txt}")
         st.markdown(f"- **P/S:** {d['ps']:.2f} | **P/B:** {d['pb']:.2f}")
         if d["target_mean"] > 0:
-            int_txt = f" (Interval: {d['target_low']:.2f} – {d['target_high']:.2f} {mon})" if (d["target_low"] > 0 and d["target_high"] > 0) else ""
-            st.markdown(f"- **Preț țintă analiști:** Mediu **{d['target_mean']:.2f} {mon}**{int_txt}")
+            st.markdown(f"- **Preț țintă analiști:** Mediu **{d['target_mean']:.2f} {mon}**")
         else:
             st.markdown("- **Preț țintă analiști:** Indisponibil")
 
