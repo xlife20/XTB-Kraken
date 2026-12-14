@@ -84,8 +84,12 @@ def info_live(sym):
         sma = f"{((p - float(cl_l.rolling(200).mean().iloc[-1])) / float(cl_l.rolling(200).mean().iloc[-1]) * 100):+.2f}%" if len(cl_l) >= 200 else ""
         try: inf = tk.info or {}
         except Exception: inf = {}
-        m = str(inf.get("currency") or getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
-        if m == "GBp" or (sym.endswith(".L") and p > 100): p /= 100.0; m = "GBP"
+        usd_uk = {"SGLD.L", "ISLN.L", "COPX.L"}
+        if sym.upper() in usd_uk:
+            m = "USD"
+        else:
+            m = str(inf.get("currency") or getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
+            if m == "GBp" or (sym.endswith(".L") and p > 100): p /= 100.0; m = "GBP"
         return {"nume": inf.get("longName") or inf.get("shortName") or sym, "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"), "mon": m.upper(), "p": p, "rsi": rsi, "sma": sma, "div": float(inf.get("dividendRate") or 0.0)}
     except Exception: return None
 
