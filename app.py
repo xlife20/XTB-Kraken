@@ -134,7 +134,9 @@ HR = "<hr style='border:none;border-top:2px solid #fff;margin:6px 0 12px 0;'>"
 render_import()
 if st.session_state.b1:
     render_xtb(HR)
-if st.session_state.b2:
+elif st.session_state.b2:
     render_kraken(HR)
-if st.session_state.b3:
+elif st.session_state.b3:
     render_recomandat(HR)
+else:
+    render_acasa(HR)
