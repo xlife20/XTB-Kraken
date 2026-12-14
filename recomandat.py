@@ -42,14 +42,15 @@ PROPUNERI_NOI = {
 
 def _tabel_drag_html(df):
     cols = list(df.columns)
-    ths = "".join(f"<th class='{'fix' if i == 0 else ''}'>{c}</th>" for i, c in enumerate(cols))
+    ths = "".join(f"<th class='{'fix' if i == 0 else ('comp' if c == 'Companie' else '')}'>{c}</th>" for i, c in enumerate(cols))
     trs = ""
     for _, r in df.iterrows():
         tds = ""
+        detinut = float(r.get("Valoare piață", 0) or 0) > 0
         for i, c in enumerate(cols):
             val = r[c]
-            cls = "fix" if i == 0 else ""
-            stl = ""
+            cls = "fix" if i == 0 else ("comp" if c == "Companie" else "")
+            stl = "color:#34d399;" if (i == 0 and detinut) else ""
             if c == "RSI (14)" and pd.notna(val):
                 v = float(val)
                 if v <= 30: stl = "color:#34d399;font-weight:700;"
@@ -88,8 +89,9 @@ def _tabel_drag_html(df):
       .fix {{
         position: sticky; left: 0; z-index: 1;
         background: #132238; font-weight: 700; color: #facc15;
-        border-right: 2px solid #26436c;
+        border-right: 2px solid #26436c; min-width: 82px;
       }}
+      .comp {{ min-width: 245px; }}
       th.fix {{ z-index: 3; color: #facc15; }}
       tr:hover td.fix {{ background: #1c3152; }}
       .box::-webkit-scrollbar {{ width: 7px; height: 7px; }}
@@ -178,7 +180,7 @@ def render_recomandat(hr):
 
     c1, c2 = st.columns([2.2, 1])
     with c1:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Portofoliu XTB Consolidat (Trage cu mouse-ul stânga-dreapta ⇄)</div>", unsafe_allow_html=True)
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Portofoliu XTB Consolidat (🟢 Deținut în portofoliu | 🟡 Nou recomandat)</div>", unsafe_allow_html=True)
         components.html(_tabel_drag_html(df_rec), height=465)
         if excluse:
             st.caption(f"🚫 **Excluse automat din acest tabel (risc ridicat / fragmentare / suprapuneri):** {', '.join(excluse)}")
@@ -186,14 +188,13 @@ def render_recomandat(hr):
     with c2:
         st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Plan Lunar de Consolidare</div>", unsafe_allow_html=True)
         buget = st.number_input("Buget lunar (€):", min_value=50, max_value=5000, value=300, step=25, key="rec_buget")
-        plan = pd.DataFrame([
-            {"Instrument": "VWCE.DE (Global)", "Pondere": "55%", "Sumă (€)": round(buget * 0.55, 2)},
-            {"Instrument": "SXR8.DE (S&P 500)", "Pondere": "13.3%", "Sumă (€)": round(buget * 0.1333, 2)},
-            {"Instrument": "SPYD / FGEA (Divid.)", "Pondere": "11.7%", "Sumă (€)": round(buget * 0.1167, 2)},
-            {"Instrument": "XEON.DE (Lichiditate)", "Pondere": "8.3%", "Sumă (€)": round(buget * 0.0833, 2)},
-            {"Instrument": "SGLD.L (Aur)", "Pondere": "6.7%", "Sumă (€)": round(buget * 0.0667, 2)},
-            {"Instrument": "VBTC / VETH (Crypto)", "Pondere": "5.0%", "Sumă (€)": round(buget * 0.05, 2)}
-        ])
+        r1 = {"Instrument": "VWCE.DE (Global)", "Pondere": "55%", "Sumă (€)": round(buget * 0.55, 2)}
+        r2 = {"Instrument": "SXR8.DE (S&P 500)", "Pondere": "13.3%", "Sumă (€)": round(buget * 0.1333, 2)}
+        r3 = {"Instrument": "SPYD / FGEA (Divid.)", "Pondere": "11.7%", "Sumă (€)": round(buget * 0.1167, 2)}
+        r4 = {"Instrument": "XEON.DE (Lichiditate)", "Pondere": "8.3%", "Sumă (€)": round(buget * 0.0833, 2)}
+        r5 = {"Instrument": "SGLD.L (Aur)", "Pondere": "6.7%", "Sumă (€)": round(buget * 0.0667, 2)}
+        r6 = {"Instrument": "VBTC / VETH (Crypto)", "Pondere": "5.0%", "Sumă (€)": round(buget * 0.05, 2)}
+        plan = pd.DataFrame((r1, r2, r3, r4, r5, r6))
         st.dataframe(plan, use_container_width=True, hide_index=True)
         st.info(
             "**De ce am adăugat VWCE.DE și XEON.DE:**\n"
