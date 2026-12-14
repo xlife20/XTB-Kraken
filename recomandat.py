@@ -14,6 +14,7 @@ RATA_ACUMULARE_AN = {
     "URNU.DE": 0.0080
 }
 
+# Pondere totala = 100.0% (65% Planuri/ETF + 35% Actiuni Individuale)
 ACTIUNI_PASTREAZA = {
     "NVO":     ("Acțiuni Calitate", 3.0, "🟢 Păstrează — Lider pharma, cash flow puternic (nu suplimenta încă)."),
     "RHM.DE":  ("Acțiuni Calitate", 3.0, "🟢 Păstrează — Backlog record 78 mld €, limitează la max 3%."),
@@ -30,9 +31,6 @@ ACTIUNI_PASTREAZA = {
     "TGT":     ("Acțiuni Dividende", 1.0, "🟢 Păstrează — Redresare a vânzărilor comparabile."),
     "ABF.L":   ("Acțiuni Calitate", 1.0, "🟢 Păstrează — Dividend sustenabil, bilanț conservator."),
     "SAB.MC":  ("Acțiuni Dividende", 0.5, "🟢 Păstrează — Poziție mică, randament bun al dividendului."),
-    "SPYD.DE": ("ETF Dividende (Cont)", 2.5, "🟢 Păstrează unitățile existente din contul principal."),
-    "VBTC.DE": ("Crypto ETN (Cont)", 3.5, "🟢 Păstrează (max 5% total crypto) — Expunere Bitcoin."),
-    "VETH.DE": ("Crypto ETN (Cont)", 1.5, "🟢 Păstrează (max 5% total crypto) — Expunere Ethereum."),
     "ARE":     ("REIT (Redus)", 1.5, "🟢 Păstrează redus la 1,5% (vinde 4 acțiuni) — FFO în scădere."),
     "LYB":     ("Ciclic (Redus)", 2.0, "🟢 Păstrează redus la 2% (vinde 3 acțiuni) — Companie ciclică la vârf."),
     "GLAD":    ("BDC (Redus)", 2.0, "🟢 Păstrează redus la 2% (vinde 6 acțiuni) — Acoperire subțire dividend."),
@@ -69,15 +67,20 @@ PLANURI_INDIVIDUALE = [
     ("cupru uraniu", "URNU.DE", "Acumulare (Acc)", "🔴 Oprește / Vinde — Tematică volatilă uraniu")
 ]
 
-PILONI_LUNARI = [
-    ("VWCE.DE", "VWCE.DE (Global Acc)", 35.0),
-    ("VGWE.DE", "VGWE.DE (Divid. Dist)", 10.0),
-    ("SXR8.DE", "SXR8.DE (S&P 500 Acc)", 10.0),
-    ("XEON.DE", "XEON.DE (Rezervă EUR)", 5.0),
-    ("4GLD.DE", "4GLD.DE (Aur EUR)", 5.0)
-]
+# Tinta 100% din intregul portofoliu consolidat (Plan Investitii 65% + Recomandat 35% = 100%)
+TINTE_ETF_PLAN = {
+    "VWCE.DE": ("Plan Investiții (Nou)", 35.0, True),
+    "SXR8.DE": ("Plan Investiții", 10.0, True),
+    "VGWE.DE": ("Plan Investiții", 5.0, True),
+    "XEON.DE": ("Plan Investiții (Nou)", 5.0, True),
+    "4GLD.DE": ("Plan Investiții", 5.0, True),
+    "SPYD.DE": ("Cont Principal (ETF)", 2.5, False),
+    "FGEA.DE": ("Plan Investiții", 2.5, False),
+    "VBTC.DE": ("Cont Principal (Crypto)", 3.5, False),
+    "VETH.DE": ("Cont Principal (Crypto)", 1.5, False)
+}
 
-def _cash_disponibil_xtb(dx, tx_tot):
+def _cash_disponibil_xtb(dx):
     if dx.empty or "_tip_raport" not in dx.columns:
         return 0.0
     cx = dx[dx["_tip_raport"] == "XTB Cash"].copy()
@@ -106,7 +109,7 @@ def _calc_acumulat_zilnic(dx_plan):
         acum_map[tk] = acum_map.get(tk, 0.0) + (val_inv * rata * (zile / 365.0))
     return acum_map
 
-def _tabel_drag_html(df, inaltime=455):
+def _tabel_drag_html(df, inaltime=465):
     cols = [c for c in df.columns if not str(c).startswith("_")]
     ths = "".join(f"<th class='{'fix' if i == 0 else ('comp' if c == 'Companie' else '')}'>{c}</th>" for i, c in enumerate(cols))
     trs = ""
@@ -132,6 +135,18 @@ def _tabel_drag_html(df, inaltime=455):
                     val = f"+{val:.2f} €"
                 else:
                     val = "—"
+            elif c == "Alocare Buget (€)":
+                if isinstance(val, (int, float)) and val > 0:
+                    stl = "color:#34d399;font-weight:700;"
+                    val = f"+{val:.2f} €"
+                else:
+                    val = "0.00 €"
+            elif c == "Deficit (€)":
+                if isinstance(val, (int, float)) and val > 0:
+                    stl = "color:#facc15;font-weight:700;"
+                    val = f"{val:.2f} €"
+                else:
+                    val = "0.00 €"
             elif c in ("Profit / Pierdere", "Rand. %"):
                 try:
                     vn = float(str(val).replace("%", "").replace("+", "").replace(",", ".").strip())
@@ -143,7 +158,7 @@ def _tabel_drag_html(df, inaltime=455):
                     val = f"{val:+.2f}"
             elif c in ("Preț mediu", "Preț curent") and isinstance(val, (int, float)):
                 val = f"{val:.4f}" if (0 < val < 5) else f"{val:.2f}"
-            elif c in ("Valoare investită", "Valoare piață") and isinstance(val, (int, float)):
+            elif c in ("Valoare investită", "Valoare piață", "Deținut (€)") and isinstance(val, (int, float)):
                 val = f"{val:.2f}"
             elif c == "Acțiuni" and isinstance(val, (int, float)):
                 val = f"{val:.4f}".rstrip("0").rstrip(".") if val > 0 else "0"
@@ -183,83 +198,118 @@ def _tabel_drag_html(df, inaltime=455):
 
 def _panou_consolidare(dx):
     tx_tot = tbl_xtb(dx)
-    tot_xtb = float(tx_tot["Valoare piață"].sum()) if not tx_tot.empty else 0.0
     det_tot = {str(r["Tiker"]).upper(): r for _, r in tx_tot.iterrows()} if not tx_tot.empty else {}
-    cash_cont = _cash_disponibil_xtb(dx, tx_tot)
+    cash_cont = round(_cash_disponibil_xtb(dx), 2)
 
-    c_st, c_dr = st.columns((1.1, 1.4))
-    with c_st:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Sursă și Buget de Alocare</div>", unsafe_allow_html=True)
-        mod = st.radio(
-            "Sursă alocare:",
-            ("Doar buget lunar (300 €)", f"Tot cash-ul disponibil din cont ({cash_cont:,.2f} €)"),
-            key="rec_mod_buget",
-            label_visibility="collapsed"
-        )
-        if mod.startswith("Doar"):
-            buget_ef = float(st.number_input("Buget lunar (€):", min_value=50, max_value=10000, value=300, step=25, key="rec_buget"))
+    st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Buget de Alocare</div>", unsafe_allow_html=True)
+
+    if "buget_ales" not in st.session_state:
+        st.session_state.buget_ales = "300"
+
+    b1, b2, b3, _ = st.columns((1, 1, 1.3, 4.7))
+    with b1:
+        if st.button("300 €", type="primary" if st.session_state.buget_ales == "300" else "secondary", use_container_width=True):
+            st.session_state.buget_ales = "300"
+            st.rerun()
+    with b2:
+        if st.button("500 €", type="primary" if st.session_state.buget_ales == "500" else "secondary", use_container_width=True):
+            st.session_state.buget_ales = "500"
+            st.rerun()
+    with b3:
+        if st.button(f"{cash_cont:,.2f} €", type="primary" if st.session_state.buget_ales == "XTB" else "secondary", use_container_width=True):
+            st.session_state.buget_ales = "XTB"
+            st.rerun()
+
+    buget_ef = 300.0 if st.session_state.buget_ales == "300" else (500.0 if st.session_state.buget_ales == "500" else float(cash_cont))
+
+    toate_tinte = {}
+    for tk, (sursa, tinta, alim) in TINTE_ETF_PLAN.items():
+        toate_tinte[tk] = (sursa, tinta, alim)
+    for tk, (cat, tinta, _) in ACTIUNI_PASTREAZA.items():
+        toate_tinte[tk] = (f"Recomandat ({cat})", tinta, True)
+
+    tot_consolidat = sum(float(det_tot[tk]["Valoare piață"]) for tk in toate_tinte if tk in det_tot)
+    baza_tinta = tot_consolidat + buget_ef
+
+    items = list()
+    for tk, (sursa, tinta_pct, eligibil_alim) in toate_tinte.items():
+        r = det_tot.get(tk)
+        if r is not None:
+            comp = r["Companie"]
+            pret = r["Preț curent"]
+            mon = r["Mon."]
+            rsi = r["RSI (14)"]
+            sma = r["vs SMA 200 %"]
+            val_act = float(r["Valoare piață"])
+            stare = "ok"
         else:
-            buget_ef = float(cash_cont)
-            st.caption(f"💰 Folosești întregul sold cash disponibil din XTB: **{buget_ef:,.2f} €**")
+            dl = info_live(tk) or {"nume": tk, "p": 0.0, "mon": "EUR", "rsi": None, "sma": ""}
+            comp = dl["nume"]
+            pret = round(dl["p"], 2)
+            mon = dl["mon"]
+            rsi = dl["rsi"]
+            sma = dl["sma"]
+            val_act = 0.0
+            stare = "nou"
 
-        if cash_cont > 320.0:
-            extra = cash_cont - 300.0
-            oportunitati = list()
-            for tk, r in det_tot.items():
-                if tk in ACTIUNI_PASTREAZA or tk in {x[0] for x in PILONI_LUNARI}:
-                    rsi_v = r["RSI (14)"]
-                    if rsi_v is not None and pd.notna(rsi_v) and float(rsi_v) <= 30:
-                        oportunitati.append((float(rsi_v), tk, r["Companie"], r["Preț curent"], r["Mon."]))
-            for tk, _, _ in PILONI_LUNARI:
-                if tk not in det_tot:
-                    dl = info_live(tk)
-                    if dl and dl["rsi"] is not None and float(dl["rsi"]) <= 30:
-                        oportunitati.append((float(dl["rsi"]), tk, dl["nume"], round(dl["p"], 2), dl["mon"]))
+        pond_act = (val_act / tot_consolidat * 100) if tot_consolidat > 0 else 0.0
+        val_tinta = baza_tinta * (tinta_pct / 100.0)
+        deficit = max(0.0, val_tinta - val_act)
 
-            if oportunitati:
-                oportunitati.sort()
-                best_rsi, best_tk, best_nm, best_p, best_mon = oportunitati[0]
-                st.warning(
-                    f"🚨 **Depunere excepțională detectată (+{extra:,.2f} € peste bugetul de 300 €)!**\n\n"
-                    f"Activul **{best_tk}** (*{best_nm}*) are **RSI {best_rsi:.1f} (≤ 30)** la **{best_p} {best_mon}**. "
-                    f"Poți direcționa surplusul de **{extra:,.2f} €** direct către **{best_tk}** cu *Limit Order*."
-                )
-            else:
-                st.info(
-                    f"🚨 **Cash suplimentar detectat în cont: {cash_cont:,.2f} €** (+{extra:,.2f} € peste bugetul lunar de 300 €). "
-                    f"Momentan niciun activ validat nu are RSI ≤ 30; poți aloca surplusul în VWCE.DE sau XEON.DE."
-                )
+        scor = deficit if eligibil_alim else 0.0
+        if rsi is not None and pd.notna(rsi) and float(rsi) <= 30 and eligibil_alim:
+            scor *= 1.35
+        if val_act == 0.0 and eligibil_alim:
+            scor += 150.0
 
-    with c_dr:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>📊 Distribuție Lunară pe Cei 5 Piloni (100% / Plan)</div>", unsafe_allow_html=True)
-        baza_tinta = tot_xtb + buget_ef
-        deficite = list()
-        for tk, nume_afis, tinta_pct in PILONI_LUNARI:
-            r = det_tot.get(tk)
-            val_act = float(r["Valoare piață"]) if r is not None else 0.0
-            rsi = r["RSI (14)"] if r is not None else ((info_live(tk) or {}).get("rsi"))
-            val_tinta = baza_tinta * (tinta_pct / 100.0)
-            deficit = max(0.0, val_tinta - val_act)
-            if rsi is not None and pd.notna(rsi) and float(rsi) <= 30:
-                deficit *= 1.25
-            deficite.append((tk, nume_afis, tinta_pct, val_act, deficit, rsi))
+        items.append({
+            "tk": tk, "comp": comp, "sursa": sursa, "pret": pret, "mon": mon,
+            "rsi": rsi, "sma": sma, "val_act": val_act, "pond_act": pond_act,
+            "tinta_pct": tinta_pct, "deficit": deficit, "scor": scor, "stare": stare,
+            "elig": eligibil_alim
+        })
 
-        tot_def = sum(x[4] for x in deficite)
-        plan_rows = list()
-        for tk, nume_afis, tinta_pct, val_act, deficit, rsi in deficite:
-            pond = (deficit / tot_def * 100) if tot_def > 0 else (tinta_pct / sum(p[2] for p in PILONI_LUNARI) * 100)
-            suma = round(buget_ef * (pond / 100.0), 2)
-            semnal = "🟢 RSI ≤ 30" if (rsi is not None and pd.notna(rsi) and float(rsi) <= 30) else (f"RSI {float(rsi):.0f}" if (rsi is not None and pd.notna(rsi)) else "—")
-            plan_rows.append({
-                "Plan XTB (100%)": nume_afis,
-                "Deținut": f"{val_act:.2f} €",
-                "Țintă Portofoliu": f"{tinta_pct:.0f}%",
-                "Pondere Alocare": f"{pond:.1f}%",
-                "Sumă (€)": suma,
-                "Semnal RSI": semnal
-            })
+    items.sort(key=lambda x: (x["scor"], x["deficit"]), reverse=True)
+    top_prio = [x for x in items if x["scor"] > 0][:6]
+    tot_scor = sum(x["scor"] for x in top_prio)
 
-        st.dataframe(pd.DataFrame(plan_rows), use_container_width=True, hide_index=True)
+    rows = list()
+    for x in items:
+        aloc = round(buget_ef * (x["scor"] / tot_scor), 2) if (x in top_prio and tot_scor > 0) else 0.0
+        rsi_v = float(x["rsi"]) if (x["rsi"] is not None and pd.notna(x["rsi"])) else None
+
+        if x["val_act"] == 0:
+            decizie = "🟡 Prioritate 1 — Deschide poziția"
+        elif aloc > 0 and rsi_v is not None and rsi_v <= 30:
+            decizie = "🟢 Prioritate — RSI ≤ 30 (Cumpără)"
+        elif aloc > 0:
+            decizie = "🟢 Prioritate — Subponderat (Alimentează)"
+        elif x["pond_act"] > x["tinta_pct"] * 1.15:
+            decizie = "⚠️ Supraponderat — Nu alimenta"
+        elif not x["elig"]:
+            decizie = "⏸️ Păstrează (Fără alimentări noi)"
+        else:
+            decizie = "✅ În țintă"
+
+        rows.append({
+            "Tiker": x["tk"],
+            "Companie": x["comp"],
+            "Sursă": x["sursa"],
+            "Preț curent": x["pret"],
+            "Mon.": x["mon"],
+            "RSI (14)": x["rsi"],
+            "vs SMA 200 %": x["sma"],
+            "Deținut (€)": round(x["val_act"], 2),
+            "Actual %": f"{x['pond_act']:.2f}%",
+            "Țintă %": f"{x['tinta_pct']:.1f}%",
+            "Deficit (€)": round(x["deficit"], 2),
+            "Alocare Buget (€)": aloc,
+            "Prioritate & Acțiune": decizie,
+            "_stare": x["stare"]
+        })
+
+    st.caption(f"📌 Portofoliu Consolidat (100% = **Plan Investiții + Recomandat** · Total activ validat: **{tot_consolidat:,.2f} €** · Buget activ: **{buget_ef:,.2f} €**)")
+    components.html(_tabel_drag_html(pd.DataFrame(rows), inaltime=465), height=475)
 
 def _zona_planuri_individuale(dx):
     detineri, acum_zilnic = {}, {}
