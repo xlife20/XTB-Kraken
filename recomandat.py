@@ -4,7 +4,7 @@ import streamlit.components.v1 as components
 from utils import gh_get, cur_xtb, info_live, num, yf_sym
 from xtb import tbl_xtb, open_xtb
 
-REC_TABS = ["Recomandat", "Plan investiti"]
+REC_TABS = ["Recomandat", "Plan investiti", "Plan Lunar"]
 
 RATA_ACUMULARE_AN = {
     "VWCE.DE": 0.0190,
@@ -187,76 +187,79 @@ def _panou_consolidare(dx):
     det_tot = {str(r["Tiker"]).upper(): r for _, r in tx_tot.iterrows()} if not tx_tot.empty else {}
     cash_cont = _cash_disponibil_xtb(dx, tx_tot)
 
-    st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Plan Lunar de Consolidare</div>", unsafe_allow_html=True)
-
-    mod = st.radio(
-        "Sursă alocare:",
-        ("Doar buget lunar (300 €)", f"Tot cash-ul disponibil din cont ({cash_cont:,.2f} €)"),
-        key="rec_mod_buget",
-        label_visibility="collapsed"
-    )
-
-    if mod.startswith("Doar"):
-        buget_ef = float(st.number_input("Buget lunar (€):", min_value=50, max_value=10000, value=300, step=25, key="rec_buget"))
-    else:
-        buget_ef = float(cash_cont)
-        st.caption(f"💰 Folosești întregul sold cash disponibil din XTB: **{buget_ef:,.2f} €**")
-
-    if cash_cont > 320.0:
-        extra = cash_cont - 300.0
-        oportunitati = list()
-        for tk, r in det_tot.items():
-            if tk in ACTIUNI_PASTREAZA or tk in {x[0] for x in PILONI_LUNARI}:
-                rsi_v = r["RSI (14)"]
-                if rsi_v is not None and pd.notna(rsi_v) and float(rsi_v) <= 30:
-                    oportunitati.append((float(rsi_v), tk, r["Companie"], r["Preț curent"], r["Mon."]))
-        for tk, _, _ in PILONI_LUNARI:
-            if tk not in det_tot:
-                dl = info_live(tk)
-                if dl and dl["rsi"] is not None and float(dl["rsi"]) <= 30:
-                    oportunitati.append((float(dl["rsi"]), tk, dl["nume"], round(dl["p"], 2), dl["mon"]))
-
-        if oportunitati:
-            oportunitati.sort()
-            best_rsi, best_tk, best_nm, best_p, best_mon = oportunitati[0]
-            st.warning(
-                f"🚨 **Depunere excepțională detectată (+{extra:,.2f} € peste bugetul de 300 €)!**\n\n"
-                f"Activul **{best_tk}** (*{best_nm}*) are **RSI {best_rsi:.1f} (≤ 30)** la **{best_p} {best_mon}**. "
-                f"Poți direcționa surplusul de **{extra:,.2f} €** direct către **{best_tk}** cu *Limit Order*."
-            )
+    c_st, c_dr = st.columns((1.1, 1.4))
+    with c_st:
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Sursă și Buget de Alocare</div>", unsafe_allow_html=True)
+        mod = st.radio(
+            "Sursă alocare:",
+            ("Doar buget lunar (300 €)", f"Tot cash-ul disponibil din cont ({cash_cont:,.2f} €)"),
+            key="rec_mod_buget",
+            label_visibility="collapsed"
+        )
+        if mod.startswith("Doar"):
+            buget_ef = float(st.number_input("Buget lunar (€):", min_value=50, max_value=10000, value=300, step=25, key="rec_buget"))
         else:
-            st.info(
-                f"🚨 **Cash suplimentar detectat în cont: {cash_cont:,.2f} €** (+{extra:,.2f} € peste bugetul lunar de 300 €). "
-                f"Momentan niciun activ validat nu are RSI ≤ 30; poți aloca surplusul în VWCE.DE sau XEON.DE."
-            )
+            buget_ef = float(cash_cont)
+            st.caption(f"💰 Folosești întregul sold cash disponibil din XTB: **{buget_ef:,.2f} €**")
 
-    baza_tinta = tot_xtb + buget_ef
-    deficite = list()
-    for tk, nume_afis, tinta_pct in PILONI_LUNARI:
-        r = det_tot.get(tk)
-        val_act = float(r["Valoare piață"]) if r is not None else 0.0
-        rsi = r["RSI (14)"] if r is not None else ((info_live(tk) or {}).get("rsi"))
-        val_tinta = baza_tinta * (tinta_pct / 100.0)
-        deficit = max(0.0, val_tinta - val_act)
-        if rsi is not None and pd.notna(rsi) and float(rsi) <= 30:
-            deficit *= 1.25
-        deficite.append((tk, nume_afis, tinta_pct, val_act, deficit, rsi))
+        if cash_cont > 320.0:
+            extra = cash_cont - 300.0
+            oportunitati = list()
+            for tk, r in det_tot.items():
+                if tk in ACTIUNI_PASTREAZA or tk in {x[0] for x in PILONI_LUNARI}:
+                    rsi_v = r["RSI (14)"]
+                    if rsi_v is not None and pd.notna(rsi_v) and float(rsi_v) <= 30:
+                        oportunitati.append((float(rsi_v), tk, r["Companie"], r["Preț curent"], r["Mon."]))
+            for tk, _, _ in PILONI_LUNARI:
+                if tk not in det_tot:
+                    dl = info_live(tk)
+                    if dl and dl["rsi"] is not None and float(dl["rsi"]) <= 30:
+                        oportunitati.append((float(dl["rsi"]), tk, dl["nume"], round(dl["p"], 2), dl["mon"]))
 
-    tot_def = sum(x[4] for x in deficite)
-    plan_rows = list()
-    for tk, nume_afis, tinta_pct, val_act, deficit, rsi in deficite:
-        pond = (deficit / tot_def * 100) if tot_def > 0 else (tinta_pct / sum(p[2] for p in PILONI_LUNARI) * 100)
-        suma = round(buget_ef * (pond / 100.0), 2)
-        semnal = "🟢 RSI ≤ 30" if (rsi is not None and pd.notna(rsi) and float(rsi) <= 30) else (f"RSI {float(rsi):.0f}" if (rsi is not None and pd.notna(rsi)) else "—")
-        plan_rows.append({
-            "Plan XTB (100%)": nume_afis,
-            "Deținut": f"{val_act:.0f}€",
-            "Pondere": f"{pond:.1f}%",
-            "Sumă (€)": suma,
-            "Semnal": semnal
-        })
+            if oportunitati:
+                oportunitati.sort()
+                best_rsi, best_tk, best_nm, best_p, best_mon = oportunitati[0]
+                st.warning(
+                    f"🚨 **Depunere excepțională detectată (+{extra:,.2f} € peste bugetul de 300 €)!**\n\n"
+                    f"Activul **{best_tk}** (*{best_nm}*) are **RSI {best_rsi:.1f} (≤ 30)** la **{best_p} {best_mon}**. "
+                    f"Poți direcționa surplusul de **{extra:,.2f} €** direct către **{best_tk}** cu *Limit Order*."
+                )
+            else:
+                st.info(
+                    f"🚨 **Cash suplimentar detectat în cont: {cash_cont:,.2f} €** (+{extra:,.2f} € peste bugetul lunar de 300 €). "
+                    f"Momentan niciun activ validat nu are RSI ≤ 30; poți aloca surplusul în VWCE.DE sau XEON.DE."
+                )
 
-    st.dataframe(pd.DataFrame(plan_rows), use_container_width=True, hide_index=True)
+    with c_dr:
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>📊 Distribuție Lunară pe Cei 5 Piloni (100% / Plan)</div>", unsafe_allow_html=True)
+        baza_tinta = tot_xtb + buget_ef
+        deficite = list()
+        for tk, nume_afis, tinta_pct in PILONI_LUNARI:
+            r = det_tot.get(tk)
+            val_act = float(r["Valoare piață"]) if r is not None else 0.0
+            rsi = r["RSI (14)"] if r is not None else ((info_live(tk) or {}).get("rsi"))
+            val_tinta = baza_tinta * (tinta_pct / 100.0)
+            deficit = max(0.0, val_tinta - val_act)
+            if rsi is not None and pd.notna(rsi) and float(rsi) <= 30:
+                deficit *= 1.25
+            deficite.append((tk, nume_afis, tinta_pct, val_act, deficit, rsi))
+
+        tot_def = sum(x[4] for x in deficite)
+        plan_rows = list()
+        for tk, nume_afis, tinta_pct, val_act, deficit, rsi in deficite:
+            pond = (deficit / tot_def * 100) if tot_def > 0 else (tinta_pct / sum(p[2] for p in PILONI_LUNARI) * 100)
+            suma = round(buget_ef * (pond / 100.0), 2)
+            semnal = "🟢 RSI ≤ 30" if (rsi is not None and pd.notna(rsi) and float(rsi) <= 30) else (f"RSI {float(rsi):.0f}" if (rsi is not None and pd.notna(rsi)) else "—")
+            plan_rows.append({
+                "Plan XTB (100%)": nume_afis,
+                "Deținut": f"{val_act:.2f} €",
+                "Țintă Portofoliu": f"{tinta_pct:.0f}%",
+                "Pondere Alocare": f"{pond:.1f}%",
+                "Sumă (€)": suma,
+                "Semnal RSI": semnal
+            })
+
+        st.dataframe(pd.DataFrame(plan_rows), use_container_width=True, hide_index=True)
 
 def _zona_planuri_individuale(dx):
     detineri, acum_zilnic = {}, {}
@@ -327,32 +330,34 @@ def _zona_planuri_individuale(dx):
     m3.metric("Profit / Pierdere (€)", f"{tot_prof:+.2f} €")
     m4.metric("Randament Total (%)", f"{tot_rand:+.2f}%")
 
-    c1, c2 = st.columns((2.15, 1.05))
-    with c1:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>📋 Planuri de Investiții XTB (🟢 Păstrează | 🟡 Nou propus | 🔴 Oprește / Vinde)</div>", unsafe_allow_html=True)
-        components.html(_tabel_drag_html(df_pl, inaltime=445), height=455)
-
-    with c2:
-        _panou_consolidare(dx)
+    st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin:6px 0;'>📋 Planuri de Investiții XTB (🟢 Păstrează | 🟡 Nou propus | 🔴 Oprește / Vinde)</div>", unsafe_allow_html=True)
+    components.html(_tabel_drag_html(df_pl, inaltime=445), height=455)
 
 def render_recomandat(hr):
-    cur_r = st.session_state.get("rec_tab") or "Recomandat"
-    cols = st.columns((1.1, 1.3, 5.6))
-    for col_r, rb in zip(cols[:2], REC_TABS):
+    cur_r = st.session_state.get("rec_tab")
+    cols = st.columns((1.1, 1.3, 1.2, 4.4))
+    for col_r, rb in zip(cols[:3], REC_TABS):
         with col_r:
             st.button(
                 f"{'⭐' if cur_r == rb else '☆'} {rb}",
                 key=f"rec_t_{rb}",
                 type="tertiary",
-                on_click=lambda t=rb: st.session_state.update(rec_tab=t)
+                on_click=lambda t=rb: st.session_state.update(rec_tab=None if st.session_state.get("rec_tab") == t else t)
             )
     st.markdown(hr, unsafe_allow_html=True)
+
+    if not cur_r:
+        return
 
     raw_x, _ = gh_get("date_xtb.csv")
     dx = cur_xtb(raw_x)
 
     if cur_r == "Plan investiti":
         _zona_planuri_individuale(dx)
+        return
+
+    if cur_r == "Plan Lunar":
+        _panou_consolidare(dx)
         return
 
     tx = tbl_xtb(dx)
@@ -410,10 +415,5 @@ def render_recomandat(hr):
     if not df_rec.empty:
         df_rec = df_rec.sort_values(["_ord", "Valoare piață"], ascending=[False, False]).drop(columns=["_ord"]).reset_index(drop=True)
 
-    c1, c2 = st.columns((2.15, 1.05))
-    with c1:
-        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Cont Principal XTB (🟢 Păstrează | 🔴 De vândut)</div>", unsafe_allow_html=True)
-        components.html(_tabel_drag_html(df_rec, inaltime=465), height=475)
-
-    with c2:
-        _panou_consolidare(dx)
+    st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Cont Principal XTB (🟢 Păstrează | 🔴 De vândut)</div>", unsafe_allow_html=True)
+    components.html(_tabel_drag_html(df_rec, inaltime=465), height=475)
