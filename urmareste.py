@@ -498,65 +498,83 @@ def _stil_tabel_urm(df: pd.DataFrame):
 def _render_fisa_10_capitole(item: dict):
     d = item["_detalii"]
     mon = item["Mon."]
-    st.markdown(f"### 📋 Analiză completă: {item['Companie']} (`{item['Tiker']}`) — Scor: **{item['Scor (0-100)']}/100** ({item['Concluzie']})")
-    st.caption(f"Sector: {item['Sector']} | Orizont: **5 ani sau mai mult** | Obiectiv: **Creștere și dividende**")
+    st.markdown(f"#### 📋 Analiză în 10 capitole: {item['Companie']} (`{item['Tiker']}`) — Scor: **{item['Scor (0-100)']}/100** ({item['Concluzie']})")
 
-    c_t8, c_fin = st.columns([1, 1.3])
-    with c_t8:
-        st.markdown("#### Rezumat Evaluare")
-        st.dataframe(pd.DataFrame(d["tabel_8"]), use_container_width=True, hide_index=True)
-    with c_fin:
-        st.markdown("#### 1. Situația financiară")
-        st.markdown(f"- **Creștere venituri (YoY):** {d['rev_growth']:+.2f}% | **Marjă netă:** {d['profit_margin']:.2f}% | **Marjă operațională:** {d['op_margin']:.2f}%")
-        st.markdown(f"- **Free Cash Flow:** {d['fcf_mld']:.2f} Mld {mon} | **Cash total:** {d['cash_mld']:.2f} Mld {mon} | **Datorii totale:** {d['debt_mld']:.2f} Mld {mon} (Debt/Equity: {d['de_ratio']:.1f}%)")
-        if d["fin_hist"]:
-            st.dataframe(pd.DataFrame(d["fin_hist"]), use_container_width=True, hide_index=True)
+    t8_map = {x["Indicator"]: x["Evaluare"] for x in d["tabel_8"]}
+    pe_txt = f"{d['pe']:.2f}" if d["pe"] > 0 else ("N/A (Pierdere)" if d["net_neg"] else "N/A")
+    fpe_txt = f"{d['f_pe']:.2f}" if d["f_pe"] > 0 else "N/A"
+    peg_txt = f"{d['peg']:.2f}" if d["peg"] > 0 else "N/A"
+    inst_txt = f"{d['inst_pct']:.1f}%" if d["inst_pct"] > 0 else "N/A"
+    macd_st = "pozitiv" if d["macd"] > d["macd_sig"] else "negativ"
 
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown("#### 2. Evaluarea acțiunii")
-        pe_txt = f"{d['pe']:.2f}" if d["pe"] > 0 else ("N/A (Pierdere)" if d["net_neg"] else "N/A")
-        fpe_txt = f"{d['f_pe']:.2f}" if d["f_pe"] > 0 else "N/A"
-        peg_txt = f"{d['peg']:.2f}" if d["peg"] > 0 else "N/A"
-        st.markdown(f"- **P/E curent:** {pe_txt} | **Forward P/E:** {fpe_txt} | **PEG Ratio:** {peg_txt}")
-        st.markdown(f"- **P/S:** {d['ps']:.2f} | **P/B:** {d['pb']:.2f}")
-        t_txt = f"Mediu **{d['target_mean']:.2f} {mon}**" if d["target_mean"] > 0 else "Indisponibil"
-        st.markdown(f"- **Preț țintă analiști:** {t_txt}")
+    if d["payout"] > 0:
+        pay_txt = f"{d['payout']:.0f}% ({'sustenabil' if d['payout'] <= 70 else 'ridicat'})"
+    elif d["div_rate"] > 0 and d["net_neg"]:
+        pay_txt = "N/A (profit negativ)"
+    else:
+        pay_txt = "fără dividend"
 
-        st.markdown("#### 3. Dividende")
-        st.markdown(f"- **Dividend anual / acțiune:** {d['div_rate']:.2f} {mon} (**Randament:** {d['div_yield_pct']:.2f}%)")
-        if d["payout"] > 0:
-            pay_txt = f"{d['payout']:.1f}% ({'Sustenabil' if d['payout'] <= 70 else 'Atenție - ridicat'})"
-        elif d["div_rate"] > 0 and d["net_neg"]:
-            pay_txt = "N/A (Profit contabil negativ — plătit din cashflow)"
-        else:
-            pay_txt = "Fără dividend"
-        st.markdown(f"- **Payout Ratio:** {pay_txt}")
+    rand_5y = ((d["p_5y"] - item["Preț curent"]) / item["Preț curent"] * 100) if item["Preț curent"] > 0 else 0.0
+    if d["target_mean"] > 0:
+        persp_txt = f"Țintă 12L: {d['target_mean']:.2f} {mon} ({item['Potențial %']}) | Proiecție 3a: {d['p_3y']:.2f} {mon} | 5a: {d['p_5y']:.2f} {mon}"
+    else:
+        persp_txt = f"Țintă analiști indisponibilă | Proiecție conservatoare 3a: {d['p_3y']:.2f} {mon} | 5a: {d['p_5y']:.2f} {mon}"
 
-        st.markdown("#### 4. Analiză tehnică")
-        st.markdown(f"- **Preț curent:** {item['Preț curent']} {mon} | **RSI (14):** {item['RSI (14)']}")
-        st.markdown(f"- **SMA 50:** {d['sma50']:.2f} | **SMA 200:** {d['sma200']:.2f} | **EMA 200:** {d['ema200']:.2f}")
-        st.markdown(f"- **MACD:** {d['macd']:.2f} vs Semnal {d['macd_sig']:.2f} | **Suport 60z:** {d['suport']:.2f} | **Rezistență 60z:** {d['rezistenta']:.2f}")
+    cap_rows = [
+        {
+            "Capitol": "1. Situație financiară",
+            "Status / Scor": t8_map.get("1. Situație financiară", t8_map.get("Tip activ", "—")),
+            "Analiză pe scurt (1 rând)": f"Venituri {d['rev_growth']:+.1f}% YoY | Marjă netă {d['profit_margin']:.1f}% | FCF {d['fcf_mld']:.2f} Mld {mon} | Datorii {d['debt_mld']:.2f} Mld {mon} (D/E {d['de_ratio']:.0f}%)"
+        },
+        {
+            "Capitol": "2. Evaluarea acțiunii",
+            "Status / Scor": t8_map.get("5. Evaluare bursieră", "—"),
+            "Analiză pe scurt (1 rând)": f"P/E: {pe_txt} | Forward P/E: {fpe_txt} | PEG: {peg_txt} | P/S: {d['ps']:.2f} | P/B: {d['pb']:.2f}"
+        },
+        {
+            "Capitol": "3. Dividende",
+            "Status / Scor": t8_map.get("4. Dividende", "—"),
+            "Analiză pe scurt (1 rând)": f"Dividend: {d['div_rate']:.2f} {mon}/an (Randament {d['div_yield_pct']:.2f}%) | Payout Ratio: {pay_txt}"
+        },
+        {
+            "Capitol": "4. Analiză tehnică",
+            "Status / Scor": t8_map.get("7. Analiză tehnică", t8_map.get("Momentum RSI / MACD", "—")),
+            "Analiză pe scurt (1 rând)": f"Preț {item['Preț curent']} vs SMA50 {d['sma50']:.2f} / SMA200 {d['sma200']:.2f} | RSI {item['RSI (14)']} | MACD {macd_st} | Suport {d['suport']:.2f} / Rez. {d['rezistenta']:.2f}"
+        },
+        {
+            "Capitol": "5. Management & Avantaj",
+            "Status / Scor": t8_map.get("2. Profitabilitate", "—"),
+            "Analiză pe scurt (1 rând)": f"Marjă operațională {d['op_margin']:.1f}% | Cash disponibil {d['cash_mld']:.2f} Mld {mon} vs Datorii {d['debt_mld']:.2f} Mld {mon}"
+        },
+        {
+            "Capitol": "6. Perspective creștere",
+            "Status / Scor": t8_map.get("6. Perspective", "—"),
+            "Analiză pe scurt (1 rând)": persp_txt
+        },
+        {
+            "Capitol": "7. Analiza sectorului",
+            "Status / Scor": "Sector",
+            "Analiză pe scurt (1 rând)": f"Încadrare: {item['Sector']} — evaluat pe orizont investițional de 5+ ani"
+        },
+        {
+            "Capitol": "8. Analiza instituțională",
+            "Status / Scor": f"Consens: {d['rec_key']}",
+            "Analiză pe scurt (1 rând)": f"Deținere instituțională: {inst_txt} | Recomandare analiști: {d['rec_key']}"
+        },
+        {
+            "Capitol": "9. Riscuri identificate",
+            "Status / Scor": t8_map.get("8. Riscuri", "—"),
+            "Analiză pe scurt (1 rând)": " ; ".join(d["riscuri"])
+        },
+        {
+            "Capitol": "10. Strategie (5+ ani)",
+            "Status / Scor": "Pondere 3–5%",
+            "Analiză pe scurt (1 rând)": f"Zonă acumulare: {d['zona_acumulare_min']:.2f}–{d['zona_acumulare_max']:.2f} {mon} | Potențial 5a: {rand_5y:+.0f}% | Pondere: 3–5% (max 7% dacă scor ≥ 80)"
+        },
+    ]
 
-    with c2:
-        st.markdown("#### 5–7. Management, Sector & Perspective")
-        st.markdown(f"- **Industrie / Sector:** {item['Sector']}")
-        st.markdown(f"- **Tendință operațională:** Marjă operațională de **{d['op_margin']:.2f}%** și flux de numerar liber de **{d['fcf_mld']:.2f} Mld {mon}**.")
-
-        st.markdown("#### 8. Analiza instituțională")
-        inst_txt = f"{d['inst_pct']:.1f}% din acțiuni" if d["inst_pct"] > 0 else "Indisponibil"
-        st.markdown(f"- **Deținere instituțională:** {inst_txt}")
-        st.markdown(f"- **Consens analiști:** **{d['rec_key']}**")
-
-        st.markdown("#### 9. Riscuri identificate")
-        for r in d["riscuri"]:
-            st.markdown(f"- ⚠️ {r}")
-
-        st.markdown("#### 10. Strategia de investiție (Orizont 5+ ani)")
-        st.markdown(f"- **Zonă orientativă de acumulare:** **{d['zona_acumulare_min']:.2f} – {d['zona_acumulare_max']:.2f} {mon}**")
-        st.markdown(f"- **Proiecție orientativă preț:** 1 an: **{d['p_1y']:.2f} {mon}** | 3 ani: **{d['p_3y']:.2f} {mon}** | 5 ani: **{d['p_5y']:.2f} {mon}**")
-        st.markdown(f"- **Pondere orientativă în portofoliu:** **3% – 5%** (max. 7% pentru companii cu scor ≥ 80)")
-        st.caption("*Notă: Pragurile și proiecțiile reprezintă un cadru orientativ de analiză cantitativă, nu o garanție de randament sau recomandare financiară.*")
+    st.dataframe(pd.DataFrame(cap_rows), use_container_width=True, hide_index=True)
+    st.caption("*Notă: Pragurile și proiecțiile reprezintă un cadru orientativ de analiză cantitativă, nu o garanție de randament sau recomandare financiară.*")
 
 def render_urmareste():
     df_saved, sha = gh_get(FIS_URM)
