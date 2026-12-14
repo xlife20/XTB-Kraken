@@ -1,6 +1,6 @@
 from datetime import datetime
 import pandas as pd, streamlit as st
-from utils import LUNI, gh_get, num, cur_xtb, yf_sym, fx_live, fx_ist, info_live
+from utils import LUNI, gh_get, num, cur_xtb, yf_sym, fx_live, fx_ist, info_live, stil_tabel
 
 XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
 
@@ -128,4 +128,4 @@ def render_xtb(hr):
         if cur_t == "Dividente" and not dx.empty:
             zona_dividente(*tbl_div(dx))
         elif not dx.empty or cur_t == "Urmareste":
-            st.dataframe(fil_xtb(dx, cur_t), use_container_width=True, hide_index=True)
+            st.dataframe(stil_tabel(fil_xtb(dx, cur_t)), use_container_width=True, hide_index=True)
