@@ -1,6 +1,124 @@
-import streamlit as st
+import pandas as pd, streamlit as st
+from utils import gh_get, cur_xtb, info_live, fx_live, stil_tabel
+from xtb import tbl_xtb
+
+PASTREAZA_OK = {
+    "SXR8.DE": ("ETF Nucleu", 10.0, "Păstrează & Crește — S&P 500 (TER 0,07%), pilonul principal SUA."),
+    "SPYD.DE": ("ETF Dividende", 5.0, "Păstrează & Crește — ETF dividende ridicate SUA."),
+    "FGEA.DE": ("ETF Dividende", 2.5, "Păstrează — Calitate și creștere a dividendelor globale."),
+    "VGWE.DE": ("ETF Dividende", 2.5, "Păstrează — Dividende globale (nu dubla alimentarea cu SPYD)."),
+    "SGLD.L":  ("Aur / Protecție", 5.0, "Păstrează — Unifică aici toată expunerea pe aur (elimină EGLN/4GLD)."),
+    "EGLN.L":  ("Aur / Protecție", 0.0, "Consolidează în SGLD.L pentru a evita 3 ETF-uri pe același activ."),
+    "4GLD.DE": ("Aur / Protecție", 0.0, "Consolidează în SGLD.L pentru a evita 3 ETF-uri pe același activ."),
+    "VBTC.DE": ("Crypto ETN", 3.5, "Păstrează (max 5% total crypto) — Expunere directă Bitcoin."),
+    "VETH.DE": ("Crypto ETN", 1.5, "Păstrează (max 5% total crypto) — Expunere directă Ethereum."),
+    "NVO":     ("Acțiuni Calitate", 3.0, "Păstrează — Lider pharma, cash flow puternic (nu suplimenta încă)."),
+    "RHM.DE":  ("Acțiuni Calitate", 3.0, "Păstrează — Backlog record 78 mld €, dar limitează la max 3%."),
+    "VICI":    ("REIT Solid", 2.0, "Păstrează & Poți adăuga — AFFO +4,3%, dividend bine acoperit."),
+    "O":       ("REIT Solid", 2.0, "Păstrează & Poți adăuga — Ocupare 98,8%, aristocrat al dividendelor."),
+    "VZ":      ("Acțiuni Dividende", 1.5, "Păstrează & Poți adăuga — Free cash flow în creștere (+12%)."),
+    "MCD":     ("Acțiuni Calitate", 2.0, "Păstrează — Defensiv, creștere constantă a dividendului."),
+    "CMCSA":   ("Acțiuni Dividende", 2.0, "Păstrează — Cash flow solid, dar nu depăși 2–3% pondere."),
+    "BATS.L":  ("Acțiuni Dividende", 2.0, "Păstrează — Randament ridicat al dividendului și FCF puternic."),
+    "ZTS":     ("Acțiuni Calitate", 2.0, "Păstrează — Lider sănătate animală, marje ridicate."),
+    "PEP":     ("Acțiuni Dividende", 1.5, "Păstrează — Aristocrat al dividendelor, profil defensiv."),
+    "PFE":     ("Acțiuni Dividende", 1.5, "Păstrează — Dividend ridicat acoperit de fluxul operațional."),
+    "BMY":     ("Acțiuni Dividende", 1.0, "Păstrează — Evaluare atractivă, atent la expirarea brevetelor în 2027."),
+    "TGT":     ("Acțiuni Dividende", 1.0, "Păstrează — Redresare a vânzărilor comparabile."),
+    "ABF.L":   ("Acțiuni Calitate", 1.0, "Păstrează — Dividend sustenabil, bilanț conservator."),
+    "SAB.MC":  ("Acțiuni Dividende", 0.5, "Păstrează — Poziție mică, randament bun al dividendului."),
+    "ARE":     ("REIT (Redus)", 1.5, "Redu la 1,5% (vinde 4 acțiuni) — FFO în scădere și sensibilitate la dobânzi."),
+    "LYB":     ("Ciclic (Redus)", 2.0, "Redu la 2% (vinde 3 acțiuni) — Companie ciclică la vârf de marje."),
+    "GLAD":    ("BDC (Redus)", 2.0, "Redu la 2% (vinde 6 acțiuni) — Acoperire subțire a dividendului, NAV în scădere."),
+    "INTC":    ("Tech (Redus)", 2.0, "Marchează profit parțial (vinde 1 acțiune) — FCF negativ estimat în 2027."),
+    "KHC":     ("Defensiv (Redus)", 1.5, "Redu la 1,5% (vinde 2 acțiuni) — Datorie mare și creștere organică slabă.")
+}
+
+PROPUNERI_NOI = {
+    "VWCE.DE": ("ETF Global (NOU)", 35.0, "ADAUGĂ (Nucleu 35%) — Vanguard FTSE All-World (TER 0,14%), >3.500 companii globale."),
+    "XEON.DE": ("Lichiditate / Dobândă (NOU)", 5.0, "ADAUGĂ (Rezervă 5%) — ETF monetar EUR Overnight, volatilitate aproape zero.")
+}
 
 def render_recomandat(hr):
     st.markdown(hr, unsafe_allow_html=True)
-    st.info("Secțiunea **Recomandat XTB** este pregătită.")
+    raw_x, _ = gh_get("date_xtb.csv")
+    dx = cur_xtb(raw_x)
+    tx = tbl_xtb(dx)
 
+    tot_actual = float(tx["Valoare piață"].sum()) if not tx.empty else 0.0
+    detineri = {}
+    if not tx.empty:
+        for _, r in tx.iterrows():
+            detineri[str(r["Tiker"]).upper()] = r
+
+    rows = list()
+    excluse = list()
+
+    for tk, r in detineri.items():
+        if tk in PASTREAZA_OK:
+            cat, tinta, nota = PASTREAZA_OK[tk]
+            val_p = float(r["Valoare piață"])
+            pond_act = (val_p / tot_actual * 100) if tot_actual > 0 else 0.0
+            rows.append({
+                "Tiker": tk,
+                "Companie": r["Companie"],
+                "Categorie": cat,
+                "Preț curent": r["Preț curent"],
+                "Mon.": r["Mon."],
+                "RSI (14)": r["RSI (14)"],
+                "vs SMA 200 %": r["vs SMA 200 %"],
+                "Valoare piață": round(val_p, 2),
+                "Actual %": f"{pond_act:.2f}%",
+                "Țintă %": f"{tinta:.1f}%",
+                "Acțiune / Notă": nota,
+                "_ord": tinta
+            })
+        else:
+            excluse.append(f"{tk} ({float(r['Valoare piață']):.2f} €)")
+
+    for tk, (cat, tinta, nota) in PROPUNERI_NOI.items():
+        if tk not in detineri:
+            dl = info_live(tk) or {"nume": tk, "p": 0.0, "mon": "EUR", "rsi": None, "sma": ""}
+            rows.append({
+                "Tiker": tk,
+                "Companie": dl["nume"],
+                "Categorie": cat,
+                "Preț curent": round(dl["p"], 2),
+                "Mon.": dl["mon"],
+                "RSI (14)": dl["rsi"],
+                "vs SMA 200 %": dl["sma"],
+                "Valoare piață": 0.0,
+                "Actual %": "0.00%",
+                "Țintă %": f"{tinta:.1f}%",
+                "Acțiune / Notă": nota,
+                "_ord": tinta + 100
+            })
+
+    df_rec = pd.DataFrame(rows)
+    if not df_rec.empty:
+        df_rec = df_rec.sort_values(["_ord", "Valoare piață"], ascending=[False, False]).drop(columns=["_ord"]).reset_index(drop=True)
+
+    c1, c2 = st.columns([2.2, 1])
+    with c1:
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>🛡️ Portofoliu XTB Consolidat (Doar activele validate + 2 ETF-uri noi)</div>", unsafe_allow_html=True)
+        st.dataframe(stil_tabel(df_rec), use_container_width=True, hide_index=True, height=460)
+        if excluse:
+            st.caption(f"🚫 **Excluse automat din acest tabel (risc ridicat / fragmentare / suprapuneri):** {', '.join(excluse)}")
+
+    with c2:
+        st.markdown("<div style='font-size:13px;font-weight:700;color:#facc15;margin-bottom:6px;'>💶 Plan Lunar de Consolidare</div>", unsafe_allow_html=True)
+        buget = st.number_input("Buget lunar (€):", min_value=50, max_value=5000, value=300, step=25, key="rec_buget")
+        plan = pd.DataFrame([
+            {"Instrument": "VWCE.DE (Global)", "Pondere": "55%", "Sumă (€)": round(buget * 0.55, 2)},
+            {"Instrument": "SXR8.DE (S&P 500)", "Pondere": "13.3%", "Sumă (€)": round(buget * 0.1333, 2)},
+            {"Instrument": "SPYD / FGEA (Divid.)", "Pondere": "11.7%", "Sumă (€)": round(buget * 0.1167, 2)},
+            {"Instrument": "XEON.DE (Lichiditate)", "Pondere": "8.3%", "Sumă (€)": round(buget * 0.0833, 2)},
+            {"Instrument": "SGLD.L (Aur)", "Pondere": "6.7%", "Sumă (€)": round(buget * 0.0667, 2)},
+            {"Instrument": "VBTC / VETH (Crypto)", "Pondere": "5.0%", "Sumă (€)": round(buget * 0.05, 2)},
+        ])
+        st.dataframe(plan, use_container_width=True, hide_index=True)
+        st.info(
+            "**De ce am adăugat VWCE.DE și XEON.DE:**\n"
+            "- **VWCE.DE** îți oferă diversificare globală instantă (peste 3.500 de companii) și reduce dependența de acțiuni individuale.\n"
+            "- **XEON.DE** îți creează rezerva de 5% lichiditate remunerată în EUR, protejată de fluctuațiile dobânzilor."
+        )
