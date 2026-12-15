@@ -1,5 +1,6 @@
 import pandas as pd, streamlit as st, yfinance as yf
 from utils import gh_get, prep_kr, fmt_dt, info_live, stil_tabel
+from ui_components import get_active_theme
 
 KR_TABS = ["Portofoliu", "BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR", "Depunere"]
 
@@ -78,6 +79,7 @@ def spark_7d(pairs):
     return out
 
 def kraken_cards_html(dk):
+    th = get_active_theme()
     tk_df, pairs = tbl_kraken(dk), ("BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR")
     names = {"BTC-EUR": "Bitcoin", "ETH-EUR": "Ethereum", "SOL-EUR": "Solana", "XRP-EUR": "XRP"}
     sp_m = spark_7d(pairs); tot = float(tk_df["Valoare piață"].sum()) if not tk_df.empty else 0.0; cards = ""
@@ -88,13 +90,14 @@ def kraken_cards_html(dk):
         cant, val, prof = (float(row["Cantit."]), float(row["Valoare piață"]), float(row["Profit / Pierdere"])) if row is not None else (0.0, 0.0, 0.0)
         rsi, sma = (row["RSI (14)"], row["vs SMA 200 %"]) if row is not None else (dl["rsi"], dl["sma"])
         pond = (val / tot * 100) if tot > 0 else 0.0; sp = sp_m.get(p, {"pts": "0,14 100,14", "chg": 0.0})
-        cc, cp = "#34d399" if sp["chg"] >= 0 else "#f87171", "#34d399" if prof >= 0 else "#f87171"
-        cr = "#34d399" if (rsi is not None and rsi <= 30) else ("#f87171" if (rsi is not None and rsi >= 70) else "#93c5fd")
+        cc = th["c3"] if sp["chg"] >= 0 else th["c2"]
+        cp = th["c3"] if prof >= 0 else th["c2"]
+        cr = th["c3"] if (rsi is not None and rsi <= 30) else (th["c2"] if (rsi is not None and rsi >= 70) else th["c1"])
         p_fmt = f"{pc:,.4f}" if pc < 5 else f"{pc:,.2f}"
         pm_fmt = f"{pm:,.4f}" if (0 < pm < 5) else f"{pm:,.2f}"
         rsi_txt = f"{rsi:.1f}" if rsi is not None else "—"
-        cards += f"<div class='kc'><div class='kc-top'><div><span class='kc-sym'>{p.split('-')[0]}</span> <span class='kc-nm'>{names[p]}</span></div><div style='color:{cc};font-weight:700;font-size:11px;'>{'▲' if sp['chg']>=0 else '▼'} {sp['chg']:+.2f}%</div></div><div class='kc-mid'><div><div class='kc-p'>{p_fmt} €</div><div class='kc-sub'>Mediu: {pm_fmt} €</div></div><svg viewBox='0 0 100 28' class='kc-svg'><polyline fill='none' stroke='{cc}' stroke-width='2' points='{sp['pts']}'/></svg></div><div class='kc-ind'><span>RSI: <b style='color:{cr}'>{rsi_txt}</b></span><span>SMA200: <b>{sma or '—'}</b></span></div><div class='kc-bot'><div><span>Deținut</span><b>{cant:.5f}</b></div><div><span>Valoare</span><b>{val:,.2f} €</b></div><div><span>Profit</span><b style='color:{cp}'>{prof:+.2f} €</b></div></div><div class='kc-bar-wrap'><div class='kc-bar-lbl'><span>Pondere Kraken</span><span>{pond:.1f}%</span></div><div class='kc-bar-bg'><div class='kc-bar-fill' style='width:{min(100.0, pond):.1f}%;'></div></div></div></div>"
-    return f"<style>.kc-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:4px;font-family:'Segoe UI',sans-serif;}}.kc{{background:#132238;border:1px solid #26436c;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;}}.kc-top,.kc-mid,.kc-bot,.kc-bar-lbl{{display:flex;justify-content:space-between;align-items:center;}}.kc-sym{{font-size:14px;font-weight:800;color:#facc15;}}.kc-nm{{font-size:11px;color:#94a3b8;margin-left:3px;}}.kc-p{{font-size:16px;font-weight:800;color:#f1f5f9;line-height:1.1;}}.kc-sub{{font-size:10.5px;color:#93c5fd;margin-top:2px;}}.kc-svg{{width:95px;height:28px;overflow:visible;}}.kc-ind{{display:flex;justify-content:space-between;font-size:10.5px;color:#cbd5e1;background:#0b111e;padding:4px 8px;border-radius:5px;}}.kc-bot{{font-size:10.5px;border-top:1px solid #1e3a5f;padding-top:6px;}}.kc-bot div{{display:flex;flex-direction:column;}}.kc-bot span{{color:#94a3b8;font-size:9.5px;}}.kc-bot b{{color:#f1f5f9;font-size:11px;}}.kc-bar-lbl{{font-size:9.5px;color:#93c5fd;margin-bottom:2px;}}.kc-bar-bg{{width:100%;height:4px;background:#0b111e;border-radius:3px;overflow:hidden;}}.kc-bar-fill{{height:100%;background:linear-gradient(90deg,#3b82f6,#facc15);border-radius:3px;}}</style><div class='kc-grid'>{cards}</div>"
+        cards += f"<div class='kc' style='display:flex;flex-direction:column;gap:6px;'><div style='display:flex;justify-content:space-between;align-items:center;'><div><span class='kc-sym'>{p.split('-')[0]}</span> <span style='font-size:11px;color:#94a3b8;margin-left:3px;'>{names[p]}</span></div><div style='color:{cc};font-weight:700;font-size:11px;'>{'▲' if sp['chg']>=0 else '▼'} {sp['chg']:+.2f}%</div></div><div style='display:flex;justify-content:space-between;align-items:center;'><div><div class='hud-val' style='font-size:16px;'>{p_fmt} €</div><div style='font-size:10.5px;color:#93c5fd;margin-top:2px;'>Mediu: {pm_fmt} €</div></div><svg viewBox='0 0 100 28' style='width:95px;height:28px;overflow:visible;'><polyline fill='none' stroke='{cc}' stroke-width='2' points='{sp['pts']}'/></svg></div><div style='display:flex;justify-content:space-between;font-size:10.5px;color:#cbd5e1;background:rgba(8,12,24,0.7);padding:4px 8px;border-radius:4px;'><span>RSI: <b style='color:{cr}'>{rsi_txt}</b></span><span>SMA200: <b>{sma or '—'}</b></span></div><div style='display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid {th['c1']}33;padding-top:6px;'><div style='display:flex;flex-direction:column;'><span style='color:#94a3b8;font-size:9.5px;'>Deținut</span><b>{cant:.5f}</b></div><div style='display:flex;flex-direction:column;'><span style='color:#94a3b8;font-size:9.5px;'>Valoare</span><b>{val:,.2f} €</b></div><div style='display:flex;flex-direction:column;'><span style='color:#94a3b8;font-size:9.5px;'>Profit</span><b style='color:{cp}'>{prof:+.2f} €</b></div></div><div><div style='display:flex;justify-content:space-between;font-size:9.5px;color:#93c5fd;margin-bottom:2px;'><span>Pondere Kraken</span><span>{pond:.1f}%</span></div><div style='width:100%;height:4px;background:#0b111e;border-radius:3px;overflow:hidden;'><div class='kc-bar-fill' style='width:{min(100.0, pond):.1f}%;height:100%;'></div></div></div></div>"
+    return f"<div style='display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:4px;'>{cards}</div>"
 
 def render_kraken(hr):
     cur_k = st.session_state.get("kr_tab")
@@ -118,4 +121,3 @@ def render_kraken(hr):
                 st.dataframe(stil_tabel(tbl_kraken_ist(dk, cur_k)), use_container_width=True, hide_index=True)
     else:
         st.markdown(kraken_cards_html(dk), unsafe_allow_html=True)
-
