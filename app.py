@@ -13,18 +13,26 @@ from acasa import render_acasa
 st.set_page_config(page_title="NEXUS LIVE // XTB & Kraken Terminal", page_icon="⚡", layout="wide")
 th = apply_global_theme()
 
-@st.cache_data(ttl=55)
-def idx_html(tk, nm):
+@st.cache_data(ttl=60)
+def indices_live_html():
+    items = [("^GSPC", "S&P 500"), ("^IXIC", "NASDAQ"), ("^VIX", "VIX")]
+    html_out = ""
     try:
-        tk_o = yf.Ticker(tk)
-        c = tk_o.history(period="5d")["Close"]
-        lp = float(getattr(tk_o.fast_info, "last_price", None) or c.iloc[-1])
-        p = (lp - c.iloc[-2]) / c.iloc[-2] * 100
-        clr = "#00FF66" if p >= 0 else "#FF5722"
-        arr = "▲" if p >= 0 else "▼"
-        return f"<div class='hud-box' style='flex:1 1 0;min-width:0;padding:8px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:2px solid {th['c1']};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{nm}</div><div class='hud-val' style='font-size:13px;margin:2px 0;white-space:nowrap;'>{lp:,.1f}</div><div style='font-size:10px;font-weight:700;color:{clr};white-space:nowrap;'>{arr} {p:+.2f}%</div></div>"
+        data = yf.download([x[0] for x in items], period="5d", interval="1d", progress=False, group_by="ticker", threads=True)
     except Exception:
-        return f"<div class='hud-box' style='flex:1 1 0;min-width:0;padding:8px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{nm}</div><div class='hud-val' style='font-size:13px;margin:2px 0;'>—</div></div>"
+        data = None
+
+    for tk, nm in items:
+        try:
+            c = data[tk]["Close"].dropna()
+            lp = float(c.iloc[-1])
+            p = (lp - float(c.iloc[-2])) / float(c.iloc[-2]) * 100
+            clr = "#00FF66" if p >= 0 else "#FF5722"
+            arr = "▲" if p >= 0 else "▼"
+            html_out += f"<div class='hud-box' style='flex:1 1 0;min-width:0;padding:8px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:2px solid {th['c1']};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{nm}</div><div class='hud-val' style='font-size:13px;margin:2px 0;white-space:nowrap;'>{lp:,.1f}</div><div style='font-size:10px;font-weight:700;color:{clr};white-space:nowrap;'>{arr} {p:+.2f}%</div></div>"
+        except Exception:
+            html_out += f"<div class='hud-box' style='flex:1 1 0;min-width:0;padding:8px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{nm}</div><div class='hud-val' style='font-size:13px;margin:2px 0;'>—</div></div>"
+    return html_out
 
 @st.fragment(run_every=60)
 def header_live():
@@ -75,7 +83,7 @@ def header_live():
         ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,th['c3'] if (px+pk)>=0 else th['c2'],'+' if (px+pk)>=0 else '')}"
 
     clock_box = f"<div class='hud-box' style='flex:0 0 auto;padding:6px 14px;font-size:10px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;line-height:1.38;border-left:2px solid {th['c1']};white-space:nowrap;'><div style='border-bottom:1px solid #1e3a5f;padding-bottom:2px;margin-bottom:2px;font-weight:700;'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div>🇺🇸 Wall Street: {st_wall_street()}</div><div>🇪🇺 Europa: {st_europa()}</div><div>₿ Crypto 24/7: <span style='color:#00FF66'>● LIVE</span></div></div>"
-    st.markdown(f"<div style='display:flex;gap:6px;align-items:stretch;margin-bottom:8px;'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}{clock_box}{ch}</div>", unsafe_allow_html=True)
+    st.markdown(f"<div style='display:flex;gap:6px;align-items:stretch;margin-bottom:8px;'>{indices_live_html()}{clock_box}{ch}</div>", unsafe_allow_html=True)
 
 def toggle(k):
     st.session_state[k] = not st.session_state.get(k, False)
@@ -122,4 +130,3 @@ if st.session_state.b1: render_xtb(HR)
 elif st.session_state.b2: render_kraken(HR)
 elif st.session_state.b3: render_recomandat(HR)
 else: render_acasa(HR)
-
