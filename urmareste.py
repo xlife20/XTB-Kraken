@@ -29,13 +29,14 @@ def _cauta_isin_openfigi(sym: str) -> str:
         exch_map = {".DE": "GY", ".L": "LN", ".PA": "FP", ".MC": "SM", ".MI": "IM", ".AS": "NA", ".SW": "SW"}
         exch = next((v for k, v in exch_map.items() if sym.upper().endswith(k)), "US")
         payload = [{"idType": "TICKER", "idValue": base_tk, "exchCode": exch}]
-        r = requests.post("https://openfigi.com", json=payload, headers={"Content-Type": "application/json"}, timeout=6)
+        r = requests.post("https://openfigi.com", json=payload, headers={"Content-Type": "application/json"}, timeout=8)
         if r.status_code == 200:
             data = r.json()
             if data and "data" in data[0] and data[0]["data"]:
                 for item in data[0]["data"]:
-                    if item.get("isin"):
-                        return str(item["isin"]).upper()
+                    if item.get("isin"): return str(item["isin"]).upper()
+                    if item.get("compositeFIGI"): return str(item["compositeFIGI"]).upper()
+        time.sleep(0.35)
     except Exception:
         pass
     return "—"
@@ -61,14 +62,6 @@ def rezolva_tiker_si_isin(query: str) -> tuple[str, str]:
                         isin_out = str(match["isin"]).upper()
     except Exception:
         pass
-
-    if isin_out == "—":
-        try:
-            isin_yf = getattr(yf.Ticker(sym_out), "isin", None)
-            if isin_yf and str(isin_yf).strip() not in ("", "-", "None"):
-                isin_out = str(isin_yf).strip().upper()
-        except Exception:
-            pass
 
     if isin_out == "—":
         isin_out = _cauta_isin_openfigi(sym_out)
@@ -128,18 +121,17 @@ def _date_finviz(sym: str) -> dict:
 def _date_tradingview(sym: str) -> dict:
     try:
         s_up = sym.upper()
-        if s_up.endswith(".DE"): tv_sym, scanner = f"XETR:{s_up[:-3]}", "germany"
-        elif s_up.endswith(".L"): tv_sym, scanner = f"LSE:{s_up[:-2]}", "uk"
-        elif s_up.endswith(".PA"): tv_sym, scanner = f"EURONEXT:{s_up[:-3]}", "france"
-        elif s_up.endswith(".MC"): tv_sym, scanner = f"BME:{s_up[:-3]}", "spain"
-        elif s_up.endswith(".MI"): tv_sym, scanner = f"MIL:{s_up[:-3]}", "italy"
-        elif "." not in s_up: tv_sym, scanner = None, "america"
+        if s_up.endswith(".DE"): tickers, scanner = [f"XETR:{s_up[:-3]}"], "germany"
+        elif s_up.endswith(".L"): tickers, scanner = [f"LSE:{s_up[:-2]}"], "uk"
+        elif s_up.endswith(".PA"): tickers, scanner = [f"EURONEXT:{s_up[:-3]}"], "france"
+        elif s_up.endswith(".MC"): tickers, scanner = [f"BME:{s_up[:-3]}"], "spain"
+        elif s_up.endswith(".MI"): tickers, scanner = [f"MIL:{s_up[:-3]}"], "italy"
+        elif "." not in s_up: tickers, scanner = [f"NYSE:{s_up}", f"NASDAQ:{s_up}", f"AMEX:{s_up}"], "america"
         else: return dict()
 
         cols = ["name", "description", "sector", "industry", "price_earnings_ttm", "price_earnings_forward_fy", "price_sales_ratio", "price_book_fq", "price_target_1y", "price_target_1y_delta", "Recommend.All", "dividends_yield_current", "dividend_payout_ratio_ttm"]
         u = f"https://tradingview.com{scanner}/scan"
-        payload = {"symbols": {"tickers": [tv_sym]}, "columns": cols} if tv_sym else {"filter": [{"left": "name", "operation": "equal", "right": s_up}, {"left": "exchange", "operation": "in_range", "right": ["NYSE", "NASDAQ", "AMEX"]}], "columns": cols, "range": (0, 2)}
-        r = requests.post(u, json=payload, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        r = requests.post(u, json={"symbols": {"tickers": tickers}, "columns": cols}, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
         if r.status_code != 200: return dict()
         data = r.json().get("data", list())
         if not data: return dict()
@@ -155,24 +147,9 @@ def _date_tradingview(sym: str) -> dict:
 def _fundamente_7zile(sym: str) -> dict:
     tk = yf.Ticker(sym)
     fv, tv = _date_finviz(sym), _date_tradingview(sym)
-    try: inf = tk.info or {}
-    except Exception: inf = {}
-
-    if not tv.get("nume"): tv["nume"] = inf.get("longName") or inf.get("shortName") or sym
-    if not tv.get("sector"): tv["sector"] = inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "N/A")
-    if not tv.get("industrie"): tv["industrie"] = inf.get("industry") or "N/A"
-    if not fv.get("pe") and not tv.get("pe") and inf.get("trailingPE"): tv["pe"] = float(inf["trailingPE"])
-    if not fv.get("f_pe") and not tv.get("f_pe") and inf.get("forwardPE"): tv["f_pe"] = float(inf["forwardPE"])
-    if not fv.get("ps") and not tv.get("ps") and inf.get("priceToSalesTrailing12Months"): tv["ps"] = float(inf["priceToSalesTrailing12Months"])
-    if not fv.get("pb") and not tv.get("pb") and inf.get("priceToBook"): tv["pb"] = float(inf["priceToBook"])
-    if not fv.get("target_mean") and not tv.get("target_mean") and inf.get("targetMeanPrice"): tv["target_mean"] = float(inf["targetMeanPrice"])
-    if not fv.get("div_yield_pct") and not tv.get("div_yield_pct") and inf.get("dividendYield"):
-        dy = float(inf["dividendYield"])
-        tv["div_yield_pct"] = dy if dy > 0.5 else dy * 100.0
-
-    mcap = float(getattr(tk.fast_info, "market_cap", 0.0) or inf.get("marketCap") or 0.0)
-    shares = float(getattr(tk.fast_info, "shares", 0.0) or inf.get("sharesOutstanding") or 0.0)
-    cur_raw = str(getattr(tk.fast_info, "currency", "") or inf.get("currency") or "")
+    mcap = float(getattr(tk.fast_info, "market_cap", 0.0) or 0.0)
+    shares = float(getattr(tk.fast_info, "shares", 0.0) or 0.0)
+    cur_raw = str(getattr(tk.fast_info, "currency", "") or "")
 
     inc, bs, cf = pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
     if sym.upper() not in ETF_SET:
@@ -203,13 +180,12 @@ def _fundamente_7zile(sym: str) -> dict:
     capex = abs(_val_fin(cf, ["Capital Expenditure", "Purchase Of PPE"], 0))
     fcf = (ocf - capex) if ocf != 0 else 0.0
 
-    div_rate = float(inf.get("dividendRate") or 0.0)
-    if div_rate == 0.0:
-        try:
-            divs_s = tk.dividends
-            if divs_s is not None and not divs_s.empty:
-                div_rate = float(divs_s[divs_s.index >= (divs_s.index.max() - pd.Timedelta(days=366))].sum())
-        except Exception: pass
+    div_rate = 0.0
+    try:
+        divs_s = tk.dividends
+        if divs_s is not None and not divs_s.empty:
+            div_rate = float(divs_s[divs_s.index >= (divs_s.index.max() - pd.Timedelta(days=366))].sum())
+    except Exception: pass
 
     return {"fv": fv, "tv": tv, "mcap": mcap, "shares": shares, "cur_raw": cur_raw, "rev_0": rev_0, "rev_1": rev_1, "net_0": net_0, "net_1": net_1, "op_inc_0": op_inc_0, "tot_debt": tot_debt, "tot_cash": tot_cash, "tot_eq": tot_eq, "fcf": fcf, "div_rate": div_rate}
 
@@ -394,7 +370,7 @@ def render_urmareste():
         btn_del = st.button("🗑️ Șterge", use_container_width=True, disabled=(len(sel_rows) == 0))
     with c_ref:
         if st.button("🔄 Refresh", use_container_width=True):
-            for fn in (_fundamente_7zile, _date_finviz, _date_tradingview, _tehnic_15min, _preturi_batch_1min, rezolva_tiker_si_isin, _cauta_isin_openfigi): fn.clear()
+            for fn in (gh_get, _fundamente_7zile, _date_finviz, _date_tradingview, _tehnic_15min, _preturi_batch_1min, rezolva_tiker_si_isin, _cauta_isin_openfigi): fn.clear()
             st.session_state["urm_loaded_n"] = BATCH_SIZE
             st.rerun()
 
