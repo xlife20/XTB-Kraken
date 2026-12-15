@@ -117,31 +117,37 @@ def info_live(sym):
 
 def stil_tabel(df):
     if df is None or df.empty: return df
-    def _color_col(col):
-        nume = str(col.name)
-        styles = list()
-        for val in col:
-            s = ""
+    from ui_components import get_active_theme
+    th = get_active_theme()
+
+    def _style_rows(row):
+        bg = th["surf"] if (row.name % 2 == 0) else th["surf2"]
+        res = list()
+        for col_name, val in row.items():
+            nume = str(col_name)
+            color = th["txt"]
+            weight = "400"
             if pd.notna(val) and str(val).strip() not in ("", "—", "None", "nan"):
                 try: v_num = float(str(val).replace("%", "").replace("+", "").replace(",", ".").strip())
                 except Exception: v_num = None
                 if "RSI" in nume and v_num is not None:
-                    if v_num <= 30: s = "color: #00FF66; font-weight: 700;"
-                    elif v_num >= 70: s = "color: #FF5722; font-weight: 700;"
+                    if v_num <= 30: color, weight = th["c3"], "700"
+                    elif v_num >= 70: color, weight = th["c2"], "700"
                 elif "SMA" in nume and v_num is not None and v_num < 0:
-                    s = "color: #FF5722; font-weight: 700;"
-                elif nume in ("Profit / Pierdere", "Rand. %", "Brut (€)", "Impozit (€)", "Net (€)") and v_num is not None:
-                    if v_num < 0: s = "color: #FF5722; font-weight: 700;"
-                    elif v_num > 0: s = "color: #00FF66; font-weight: 700;"
+                    color, weight = th["c2"], "700"
+                elif nume in ("Profit / Pierdere", "Rand. %", "Potențial %", "Brut (€)", "Impozit (€)", "Net (€)") and v_num is not None:
+                    if v_num < 0: color, weight = th["c2"], "700"
+                    elif v_num > 0: color, weight = th["c3"], "700"
                 elif nume == "Scor (0-100)" and v_num is not None:
-                    if v_num >= 80: s = "color: #00FF66; font-weight: 800;"
-                    elif v_num >= 65: s = "color: #facc15; font-weight: 800;"
-                    elif v_num >= 50: s = "color: #fb923c; font-weight: 800;"
-                    else: s = "color: #FF5722; font-weight: 800;"
-            styles.append(s)
-        return styles
+                    weight = "800"
+                    if v_num >= 80: color = th["c3"]
+                    elif v_num >= 65: color = th["c1"]
+                    elif v_num >= 50: color = "#fb923c"
+                    else: color = th["c2"]
+            res.append(f"background-color: {bg}; color: {color}; font-weight: {weight};")
+        return res
 
-    styler = df.style.apply(_color_col, axis=0)
+    styler = df.style.apply(_style_rows, axis=1)
     fmt = {}
     for c in df.columns:
         if c == "RSI (14)": fmt[c] = lambda x: f"{x:.1f}" if isinstance(x, (int, float)) and pd.notna(x) else (str(x) if pd.notna(x) else "—")
@@ -151,6 +157,7 @@ def stil_tabel(df):
         elif c in ("Acțiuni", "Recomp. Earn"): fmt[c] = lambda x: f"{x:.4f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
         elif c in ("Cantit.", "Cantitate"): fmt[c] = lambda x: f"{x:.6f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
     return styler.format(fmt, na_rep="—") if fmt else styler
+
 def clasifica_activ(tiker: str, companie: str = "", sector: str = "", platforma: str = "XTB") -> str:
     tk = str(tiker).upper().strip()
     nm = str(companie).lower()
