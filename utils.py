@@ -15,7 +15,7 @@ def gh_save(f, df, sha=None):
     if sha: p["sha"] = sha
     return requests.put(URL + f, json=p, headers=HDR).status_code in (200, 201)
 
-def num(s): 
+def num(s):
     return pd.to_numeric(s.astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
 
 def fmt_dt(raw):
@@ -23,12 +23,9 @@ def fmt_dt(raw):
     return (p.strftime("%Y-%m-%d %H:%M"), f"{p.day:02d} {LUNI[p.month]} {p.year}") if pd.notna(p) else (str(raw), str(raw)[:10])
 
 def amp(df, tip):
-    if tip == "XTB Open":
-        ks = ["_cont", "Instrument/Position", "Position", "Position ID", "Ticker"]
-    elif tip == "XTB Cash":
-        ks = ["_cont", "ID", "Time", "Type", "Amount"]
-    else:
-        ks = ["_cont", "Position ID", "ID", "Ticker", "Symbol", "Type", "Volume", "Open Price", "Open Time (UTC)", "Time", "Amount", "txid"]
+    if tip == "XTB Open": ks = ["_cont", "Instrument/Position", "Position", "Position ID", "Ticker"]
+    elif tip == "XTB Cash": ks = ["_cont", "ID", "Time", "Type", "Amount"]
+    else: ks = ["_cont", "Position ID", "ID", "Ticker", "Symbol", "Type", "Volume", "Open Price", "Open Time (UTC)", "Time", "Amount", "txid"]
     cs = [c for c in ks if c in df.columns] or [c for c in df.columns if not str(c).startswith("_")]
     return [hashlib.md5(f"{tip}|{'|'.join(x.strip() for x in r)}".encode()).hexdigest() for r in df[cs].fillna("").astype(str).values.tolist()]
 
@@ -58,6 +55,25 @@ def yf_sym(s):
         if s.endswith(k): return s[:-len(k)] + v
     return s
 
+def calc_tehnic_baza(close: pd.Series) -> dict:
+    p = float(close.iloc[-1])
+    sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else p
+    sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
+    ema200 = float(close.ewm(span=200, adjust=False).mean().iloc[-1])
+    d = close.diff()
+    rs = d.clip(lower=0).ewm(alpha=1/14, min_periods=14).mean() / (-d.clip(upper=0)).ewm(alpha=1/14, min_periods=14).mean()
+    rsi = round(float((100 - 100 / (1 + rs)).iloc[-1]), 1) if len(close) >= 15 else 50.0
+    ema12 = close.ewm(span=12, adjust=False).mean()
+    ema26 = close.ewm(span=26, adjust=False).mean()
+    macd = ema12 - ema26
+    macd_sig = macd.ewm(span=9, adjust=False).mean()
+    sma_pct = f"{((p - sma200) / sma200 * 100):+.2f}%" if len(close) >= 200 and sma200 > 0 else ""
+    return {
+        "p": p, "sma50": sma50, "sma200": sma200, "ema200": ema200,
+        "rsi": rsi, "sma_pct": sma_pct,
+        "macd": float(macd.iloc[-1]), "macd_sig": float(macd_sig.iloc[-1])
+    }
+
 @st.cache_data(ttl=55)
 def fx_live():
     c = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}
@@ -85,65 +101,53 @@ def info_live(sym):
         tk = yf.Ticker(sym); cl = tk.history(period="1y")["Close"].dropna()
         if cl.empty: return None
         p = float(getattr(tk.fast_info, "last_price", None) or cl.iloc[-1])
-        cl_l = pd.concat([cl.iloc[:-1], pd.Series([p], index=[cl.index[-1]])]); d = cl_l.diff()
-        rs = d.clip(lower=0).ewm(alpha=1/14, min_periods=14).mean() / (-d.clip(upper=0)).ewm(alpha=1/14, min_periods=14).mean()
-        rsi = round(float((100 - 100 / (1 + rs)).iloc[-1]), 1) if len(cl_l) >= 15 else None
-        sma = f"{((p - float(cl_l.rolling(200).mean().iloc[-1])) / float(cl_l.rolling(200).mean().iloc[-1]) * 100):+.2f}%" if len(cl_l) >= 200 else ""
+        cl_l = pd.concat([cl.iloc[:-1], pd.Series([p], index=[cl.index[-1]])])
         try: inf = tk.info or {}
         except Exception: inf = {}
-        usd_uk = {"SGLD.L", "ISLN.L", "COPX.L"}
+        usd_uk = {"SGLD.L", "ISLN.L", "COPX.L", "EGLN.L"}
         if sym.upper() in usd_uk:
             m = "USD"
         else:
             m = str(inf.get("currency") or getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
-            if m == "GBp" or (sym.endswith(".L") and p > 100): p /= 100.0; m = "GBP"
-        return {"nume": inf.get("longName") or inf.get("shortName") or sym, "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"), "mon": m.upper(), "p": p, "rsi": rsi, "sma": sma, "div": float(inf.get("dividendRate") or 0.0)}
+            if m == "GBp" or (sym.endswith(".L") and p > 100):
+                p /= 100.0; cl_l /= 100.0; m = "GBP"
+        teh = calc_tehnic_baza(cl_l)
+        return {"nume": inf.get("longName") or inf.get("shortName") or sym, "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"), "mon": m.upper(), "p": p, "rsi": teh["rsi"] if len(cl_l) >= 15 else None, "sma": teh["sma_pct"], "div": float(inf.get("dividendRate") or 0.0)}
     except Exception: return None
 
 def stil_tabel(df):
-    if df is None or df.empty:
-        return df
-
+    if df is None or df.empty: return df
     def _color_col(col):
         nume = str(col.name)
         styles = list()
         for val in col:
             s = ""
             if pd.notna(val) and str(val).strip() not in ("", "—", "None", "nan"):
-                try:
-                    v_num = float(str(val).replace("%", "").replace("+", "").replace(",", ".").strip())
-                except Exception:
-                    v_num = None
-
+                try: v_num = float(str(val).replace("%", "").replace("+", "").replace(",", ".").strip())
+                except Exception: v_num = None
                 if "RSI" in nume and v_num is not None:
-                    if v_num <= 30:
-                        s = "color: #34d399; font-weight: 700;"
-                    elif v_num >= 70:
-                        s = "color: #f87171; font-weight: 700;"
-                elif "SMA" in nume and v_num is not None:
-                    if v_num < 0:
-                        s = "color: #f87171; font-weight: 700;"
+                    if v_num <= 30: s = "color: #00FF66; font-weight: 700;"
+                    elif v_num >= 70: s = "color: #FF5722; font-weight: 700;"
+                elif "SMA" in nume and v_num is not None and v_num < 0:
+                    s = "color: #FF5722; font-weight: 700;"
                 elif nume in ("Profit / Pierdere", "Rand. %", "Brut (€)", "Impozit (€)", "Net (€)") and v_num is not None:
-                    if v_num < 0:
-                        s = "color: #f87171; font-weight: 700;"
-                    elif v_num > 0:
-                        s = "color: #34d399; font-weight: 700;"
+                    if v_num < 0: s = "color: #FF5722; font-weight: 700;"
+                    elif v_num > 0: s = "color: #00FF66; font-weight: 700;"
+                elif nume == "Scor (0-100)" and v_num is not None:
+                    if v_num >= 80: s = "color: #00FF66; font-weight: 800;"
+                    elif v_num >= 65: s = "color: #facc15; font-weight: 800;"
+                    elif v_num >= 50: s = "color: #fb923c; font-weight: 800;"
+                    else: s = "color: #FF5722; font-weight: 800;"
             styles.append(s)
         return styles
 
     styler = df.style.apply(_color_col, axis=0)
     fmt = {}
     for c in df.columns:
-        if c == "RSI (14)":
-            fmt[c] = lambda x: f"{x:.1f}" if isinstance(x, (int, float)) and pd.notna(x) else (str(x) if pd.notna(x) else "—")
-        elif c in ("Valoare investită", "Valoare piață", "Profit / Pierdere", "Divid.", "Divid. / an (Est.)", "Taxă (€)", "Total (€)", "Valoare (€)", "Brut (€)", "Impozit (€)", "Net (€)"):
-            fmt[c] = lambda x: f"{x:.2f}" if isinstance(x, (int, float)) and pd.notna(x) else str(x)
-        elif c in ("Preț mediu", "Preț curent", "Preț (€)"):
-            fmt[c] = lambda x: (f"{x:.4f}" if x < 5 else f"{x:.2f}") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
-        elif c in ("Acțiuni", "Recomp. Earn"):
-            fmt[c] = lambda x: f"{x:.4f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
-        elif c in ("Cantit.", "Cantitate"):
-            fmt[c] = lambda x: f"{x:.6f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
-    if fmt:
-        styler = styler.format(fmt, na_rep="—")
-    return styler
+        if c == "RSI (14)": fmt[c] = lambda x: f"{x:.1f}" if isinstance(x, (int, float)) and pd.notna(x) else (str(x) if pd.notna(x) else "—")
+        elif c in ("P/E", "Țintă 12L"): fmt[c] = lambda x: f"{float(x):.2f}" if isinstance(x, (int, float)) and pd.notna(x) else "—"
+        elif c in ("Valoare investită", "Valoare piață", "Profit / Pierdere", "Divid.", "Divid. / an (Est.)", "Taxă (€)", "Total (€)", "Valoare (€)", "Brut (€)", "Impozit (€)", "Net (€)"): fmt[c] = lambda x: f"{x:.2f}" if isinstance(x, (int, float)) and pd.notna(x) else str(x)
+        elif c in ("Preț mediu", "Preț curent", "Preț (€)"): fmt[c] = lambda x: (f"{x:.4f}" if x < 5 else f"{x:.2f}") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
+        elif c in ("Acțiuni", "Recomp. Earn"): fmt[c] = lambda x: f"{x:.4f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
+        elif c in ("Cantit.", "Cantitate"): fmt[c] = lambda x: f"{x:.6f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
+    return styler.format(fmt, na_rep="—") if fmt else styler
