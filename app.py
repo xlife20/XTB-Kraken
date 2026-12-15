@@ -1,4 +1,5 @@
 import streamlit as st
+import runpy
 from datetime import datetime
 import pytz
 import yfinance as yf
@@ -56,7 +57,7 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 # 4. MENIU DE NAVIGARE CU TOATE PAGINILE TALE + ICONIȚA ⚙️
-cols = st.columns((1, 1, 1, 1, 1, 1, 0.22))
+cols = st.columns((1, 1, 1, 1, 1, 1, 0.25))
 
 pages_map = [
     ("🌐 Acasă", "Acasă"),
@@ -77,40 +78,14 @@ with cols[6]:
 st.write("")
 
 # 5. ÎNCĂRCARE DINAMICĂ A PAGINII SELECTATE
-page = st.session_state.active_page
+files_map = {
+    "Acasă": "acasa.py",
+    "XTB": "xtb.py",
+    "Kraken": "kraken.py",
+    "Urmareste": "urmareste.py",
+    "Recomandat": "recomandat.py",
+    "Import": "import_date.py",
+}
 
-if page == "Acasă":
-    import acasa
-    if hasattr(acasa, "show"): acasa.show()
-    elif hasattr(acasa, "render"): acasa.render()
-    elif hasattr(acasa, "main"): acasa.main()
-
-elif page == "XTB":
-    import xtb
-    if hasattr(xtb, "show"): xtb.show()
-    elif hasattr(xtb, "render"): xtb.render()
-    elif hasattr(xtb, "main"): xtb.main()
-
-elif page == "Kraken":
-    import kraken
-    if hasattr(kraken, "show"): kraken.show()
-    elif hasattr(kraken, "render"): kraken.render()
-    elif hasattr(kraken, "main"): kraken.main()
-
-elif page == "Urmareste":
-    import urmareste
-    if hasattr(urmareste, "show"): urmareste.show()
-    elif hasattr(urmareste, "render"): urmareste.render()
-    elif hasattr(urmareste, "main"): urmareste.main()
-
-elif page == "Recomandat":
-    import recomandat
-    if hasattr(recomandat, "show"): recomandat.show()
-    elif hasattr(recomandat, "render"): recomandat.render()
-    elif hasattr(recomandat, "main"): recomandat.main()
-
-elif page == "Import":
-    import import_date
-    if hasattr(import_date, "show"): import_date.show()
-    elif hasattr(import_date, "render"): import_date.render()
-    elif hasattr(import_date, "main"): import_date.main()
+target_file = files_map.get(st.session_state.active_page, "acasa.py")
+runpy.run_path(target_file)
