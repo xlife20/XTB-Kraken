@@ -2,6 +2,7 @@ from datetime import datetime
 import pandas as pd, streamlit as st
 from utils import LUNI, gh_get, num, cur_xtb, yf_sym, fx_live, fx_ist, info_live, stil_tabel
 from urmareste import render_urmareste
+from ui_components import get_active_theme
 
 XTB_TABS = ["Active Totale", "Acțiuni", "ETF", "ETC", "Active crypto", "Plan Investitii", "Urmareste", "Dividente"]
 
@@ -160,13 +161,14 @@ def fil_xtb(df_raw, tab):
 
 @st.fragment
 def zona_dividente(d_sum, d_det):
-    c_st, c_dr = st.columns([1.05, 1])
+    th = get_active_theme()
+    c_st, c_dr = st.columns((1.05, 1.0))
     sel_rows = st.session_state.get("tbl_div_sum", {}).get("selection", {}).get("rows", list())
-    sel_tk = d_sum.iloc[sel_rows[0]]["Tiker"] if sel_rows else None
+    sel_tk = d_sum.iloc[sel_rows[0]]["Tiker"] if len(sel_rows) > 0 else None
     with c_st:
         st.dataframe(
             d_sum.style.format({"Net (€)": "{:.2f}"}).apply(
-                lambda r: ["color: #facc15; font-weight: 700;" if (c == "Tiker" and r["Tiker"] == sel_tk) else "" for c in r.index],
+                lambda r: [f"color: {th['c1']}; font-weight: 700;" if (c == "Tiker" and r["Tiker"] == sel_tk) else "" for c in r.index],
                 axis=1
             ),
             use_container_width=True,
@@ -192,7 +194,7 @@ def zona_dividente(d_sum, d_det):
                         "An": [str(a) for a in ani],
                         "Net (€)": d_det[d_det["_an"] >= 2025].groupby("_an")["Net (€)"].sum().reindex(ani, fill_value=0.0).values
                     }).set_index("An"),
-                    color="#34d399",
+                    color=th["c3"],
                     height=280
                 )
             else:
@@ -202,7 +204,7 @@ def zona_dividente(d_sum, d_det):
                     "Luna": pd.Categorical(luni_ord, categories=luni_ord, ordered=True),
                     "Nr. Dividente": cnt_luni
                 }).set_index("Luna")
-                st.bar_chart(df_luni, color="#facc15", height=280)
+                st.bar_chart(df_luni, color=th["c1"], height=280)
 
 def render_xtb(hr):
     cur_t = st.session_state.get("xtb_tab")
