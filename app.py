@@ -1,91 +1,120 @@
-import streamlit as st
-import runpy
-from datetime import datetime
-import pytz
-import yfinance as yf
+import time
+from datetime import datetime, timedelta, timezone
+import pandas as pd, streamlit as st, yfinance as yf
+
 from ui_components import apply_global_theme, render_settings_button
+from utils import gh_get, num, cur_xtb, prep_kr, fx_live, info_live
+from xtb import tbl_xtb, tbl_div, render_xtb
+from kraken import tbl_kraken, tbl_kraken_ist, tbl_kraken_dep, spark_7d, render_kraken
+from recomandat import render_recomandat
+from import_date import render_import
+from acasa import render_acasa
 
-# 1. CONFIGURARE PAGINĂ & APLICARE TEMĂ GLOBALĂ
-st.set_page_config(
-    page_title="NEXUS LIVE // XTB & Kraken Terminal",
-    page_icon="⚡",
-    layout="wide",
-    initial_sidebar_state="collapsed"
-)
-
+st.set_page_config(page_title="NEXUS LIVE // XTB & Kraken Terminal", page_icon="⚡", layout="wide")
 th = apply_global_theme()
 
-if "active_page" not in st.session_state:
-    st.session_state.active_page = "Acasă"
+@st.cache_data(ttl=55)
+def idx_html(tk, nm):
+    try:
+        tk_o = yf.Ticker(tk)
+        c = tk_o.history(period="5d")["Close"]
+        lp = float(getattr(tk_o.fast_info, "last_price", None) or c.iloc[-1])
+        p = (lp - c.iloc[-2]) / c.iloc[-2] * 100
+        clr = "#00FF66" if p >= 0 else "#FF5722"
+        arr = "▲" if p >= 0 else "▼"
+        return f"<div class='hud-box' style='flex:0 0 85px;padding:6px 8px;text-align:center;border-left:2px solid {th['c1']};'><div class='hud-title' style='font-size:9px;margin:0;'>{nm}</div><div class='hud-val' style='font-size:13px;'>{lp:,.1f}</div><div style='font-size:10px;font-weight:700;color:{clr}'>{arr} {p:+.2f}%</div></div>"
+    except Exception:
+        return f"<div class='hud-box' style='flex:0 0 85px;padding:6px 8px;text-align:center;'><div class='hud-title' style='font-size:9px;'>{nm}</div><div class='hud-val' style='font-size:13px;'>—</div></div>"
 
-# 2. INDICI MACRO LIVE (S&P 500, NASDAQ, VIX)
-@st.cache_data(ttl=600)
-def get_macro_bar():
-    res = {}
-    for name, sym in {"S&P 500": "^GSPC", "NASDAQ": "^IXIC", "VIX": "^VIX"}.items():
-        try:
-            h = yf.Ticker(sym).history(period="2d")
-            c, p = float(h["Close"].iloc[-1]), float(h["Close"].iloc[-2])
-            res[name] = (c, ((c - p) / p) * 100)
-        except Exception:
-            res[name] = (0.0, 0.0)
-    return res
+def refresh_live():
+    for fn in (gh_get, fx_live, info_live, spark_7d, tbl_xtb, tbl_div, tbl_kraken, tbl_kraken_ist, tbl_kraken_dep, idx_html):
+        fn.clear()
 
-pulse = get_macro_bar()
-now_es = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M")
-now_us = datetime.now(pytz.timezone("America/New_York")).strftime("%H:%M")
+@st.fragment(run_every=60)
+def header_live():
+    now = time.time()
+    if "t0" not in st.session_state or (now - st.session_state.t0) >= 59.0:
+        st.session_state.t0 = now
+        refresh_live()
+    utc = datetime.now(timezone.utc)
+    es, us = utc + timedelta(hours=1), utc - timedelta(hours=5)
+    st_f = lambda a, b: "<span style='color:#FF5722'>● ÎNCHIS</span>" if es.weekday() >= 5 else ("<span style='color:#facc15'>● AȘTEPT</span>" if es.hour*60+es.minute < a else ("<span style='color:#00FF66'>● DESCHIS</span>" if es.hour*60+es.minute <= b else "<span style='color:#FF5722'>● ÎNCHIS</span>"))
 
-# 3. BARA SUPERIOARĂ CU INDICI & CEAS LIVE
-sp_v, sp_c = pulse["S&P 500"]
-nq_v, nq_c = pulse["NASDAQ"]
-vx_v, vx_c = pulse["VIX"]
+    raw_x, _ = gh_get("date_xtb.csv")
+    raw_k, _ = gh_get("date_kraken.csv")
+    dx, dk = cur_xtb(raw_x), prep_kr(raw_k)
 
-st.markdown(f"""
-<div class="hud-box" style="border-left: 3px solid {th['c1']}; padding: 10px 18px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
-    <div style="font-family: 'Orbitron', sans-serif; font-weight: 800; font-size: 1rem; letter-spacing: 1.5px;">
-        <span style="color:{th['c2']}">XTB</span> // <span style="color:{th['c1']}">KRAKEN</span> QUANTUM TERMINAL
-    </div>
-    <div style="display: flex; gap: 22px; font-size: 0.82rem;">
-        <span><b>S&P 500:</b> <span style="color:{th['c1']}">{sp_v:,.1f}</span> <span style="color:{'#00FF66' if sp_c>=0 else '#FF5722'}">({sp_c:+.2f}%)</span></span>
-        <span><b>NASDAQ:</b> <span style="color:{th['c1']}">{nq_v:,.1f}</span> <span style="color:{'#00FF66' if nq_c>=0 else '#FF5722'}">({nq_c:+.2f}%)</span></span>
-        <span><b>VIX:</b> <span style="color:{th['c1']}">{vx_v:.2f}</span> <span style="color:{'#FF5722' if vx_c>=0 else '#00FF66'}">({vx_c:+.2f}%)</span></span>
-    </div>
-    <div style="font-size: 0.78rem; color: #94A3B8;">
-        🕒 <b>{now_es} ES</b> | <b>{now_us} US</b> &nbsp;•&nbsp; <span style="color:#00FF66">● LIVE</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
+    cx = dx[dx["_tip_raport"] == "XTB Cash"] if (not dx.empty and "_tip_raport" in dx.columns) else pd.DataFrame()
+    tc = cx["Type"].astype(str).str.lower() if not cx.empty else pd.Series(dtype=str)
+    dep_x = float(num(cx[tc.str.contains("deposit")]["Amount"]).clip(lower=0).sum()) if not cx.empty else 0.0
+    ret_x = float(abs(num(cx[tc.str.contains("withdraw|payout")]["Amount"]).sum())) if not cx.empty else 0.0
+    div_x = float(num(cx[tc.str.contains("divident|dividend|withholding")]["Amount"]).sum()) if not cx.empty else 0.0
 
-# 4. MENIU DE NAVIGARE CU TOATE PAGINILE TALE + ICONIȚA ⚙️
-cols = st.columns((1, 1, 1, 1, 1, 1, 0.25))
+    dk_dep = tbl_kraken_dep(dk)
+    dep_k = float(dk_dep["Valoare (€)"].sum()) if not dk_dep.empty else 0.0
+    ret_k = float(abs(num(dk[(dk["type"].astype(str).str.lower() == "withdrawal") & (dk["mon"] == "EUR")]["amount"]).sum())) if not dk.empty else 0.0
 
-pages_map = [
-    ("🌐 Acasă", "Acasă"),
-    ("🔵 XTB", "XTB"),
-    ("🟠 Kraken", "Kraken"),
-    ("👁️ Urmărește", "Urmareste"),
-    ("⭐ Recomandat", "Recomandat"),
-    ("📥 Import", "Import"),
-]
+    tx, tk = tbl_xtb(dx), tbl_kraken(dk)
+    inv_x = float(tx["Valoare investită"].sum()) if not tx.empty else 0.0
+    inv_k = float(tk["Valoare investită"].sum()) if not tk.empty else 0.0
+    earn_k = float((tk["Recomp. Earn"] * tk["Preț curent"]).sum()) if not tk.empty else 0.0
+    px = float(tx["Profit / Pierdere"].sum()) if not tx.empty else 0.0
+    pk = float(((tk["Cantit."] - tk["Recomp. Earn"]) * tk["Preț curent"] - tk["Valoare investită"]).sum()) if not tk.empty else 0.0
 
-for idx, (label, key) in enumerate(pages_map):
-    if cols[idx].button(label, use_container_width=True):
-        st.session_state.active_page = key
+    box = lambda t, s, v, c=th["c3"], sg="": f"<div class='hud-box' style='flex:1;padding:6px 10px;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;'>{t} <span style='color:#64748B'>({s})</span></div><div class='hud-val' style='color:{c};font-size:15px;margin-top:2px;'>{sg}{v:,.2f} €</div></div>"
 
-with cols[6]:
+    if st.session_state.get("b1"):
+        ch = f"{box('Depozit','XTB',dep_x,th['c1'])}{box('Retragere','XTB',ret_x,th['c2'],'-' if ret_x>0 else '')}{box('Investit','XTB',inv_x,'#38BDF8')}{box('Profit','XTB',px,th['c3'] if px>=0 else th['c2'],'+' if px>0 else '')}{box('Divident','Net XTB',div_x,th['c3'] if div_x>=0 else th['c2'])}"
+    elif st.session_state.get("b2"):
+        ch = f"{box('Depozit','Kraken',dep_k,th['c1'])}{box('Retragere','Kraken',ret_k,th['c2'],'-' if ret_k>0 else '')}{box('Investit','Kraken',inv_k,'#38BDF8')}{box('EARN','Kraken',earn_k,'#facc15')}{box('Profit','Kraken',pk,th['c3'] if pk>=0 else th['c2'],'+' if pk>0 else '')}"
+    else:
+        ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,th['c3'] if (px+pk)>=0 else th['c2'],'+' if (px+pk)>0 else '')}"
+
+    clock_box = f"<div class='hud-box' style='flex:0 0 auto;padding:6px 10px;font-size:10px;border-left:2px solid {th['c1']};'><div style='border-bottom:1px solid #1e3a5f;padding-bottom:2px;margin-bottom:2px;font-weight:700;'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div>🇺🇸 US: {st_f(930,1320)} &nbsp; 🇪🇺 EU: {st_f(540,1050)} &nbsp; ₿ <span style='color:#00FF66'>● LIVE</span></div></div>"
+    st.markdown(f"<div style='display:flex;gap:6px;align-items:stretch;margin-bottom:8px;'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}{clock_box}{ch}</div>", unsafe_allow_html=True)
+
+def toggle(k):
+    st.session_state[k] = not st.session_state.get(k, False)
+    if k == "b1" and st.session_state.b1: st.session_state.xtb_tab = None
+    if k == "b2" and st.session_state.b2: st.session_state.kr_tab = None
+    if k in ("b1", "b2", "b3") and st.session_state[k]:
+        for x in ("b1", "b2", "b3"):
+            if x != k: st.session_state[x] = False
+
+for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", None), ("kr_tab", None), ("watchlist", list())]:
+    st.session_state.setdefault(k, v)
+
+header_live()
+
+imp_lbl = "⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere")
+btns = [("Portofoliu XTB", "b1"), ("Kraken", "b2"), ("Recomandat XTB", "b3"), (imp_lbl, "imp")]
+
+nav_cols = st.columns((1, 1, 1, 1, 0.22))
+for col, (lbl, k) in zip(nav_cols[:4], btns):
+    with col:
+        st.button(
+            lbl, key=f"btn_{k}",
+            type="primary" if st.session_state.get(k) else "secondary",
+            use_container_width=True,
+            on_click=lambda key=k: (st.session_state.update(imp=not st.session_state.imp, err=False) if key == "imp" else toggle(key))
+        )
+with nav_cols[4]:
     render_settings_button()
 
-st.write("")
+if st.session_state.msg:
+    for m in st.session_state.msg:
+        if m.startswith("✅"): st.success(m)
+        elif m.startswith("ℹ️"): st.info(m)
+        else: st.error(m)
+    if not st.session_state.err:
+        time.sleep(4)
+        st.session_state.msg = list()
+        st.rerun()
 
-# 5. ÎNCĂRCARE DINAMICĂ A PAGINII SELECTATE
-files_map = {
-    "Acasă": "acasa.py",
-    "XTB": "xtb.py",
-    "Kraken": "kraken.py",
-    "Urmareste": "urmareste.py",
-    "Recomandat": "recomandat.py",
-    "Import": "import_date.py",
-}
+HR = f"<hr style='border:none;border-top:1px solid {th['c1']}55;margin:8px 0 12px 0;'>"
 
-target_file = files_map.get(st.session_state.active_page, "acasa.py")
-runpy.run_path(target_file)
+render_import()
+if st.session_state.b1: render_xtb(HR)
+elif st.session_state.b2: render_kraken(HR)
+elif st.session_state.b3: render_recomandat(HR)
+else: render_acasa(HR)
