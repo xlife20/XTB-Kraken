@@ -22,35 +22,37 @@ def stiri_fed(limit: int = 5):
     except Exception:
         return list()
 
-def _populeaza_isin_batch(lista_salvata: list) -> bool:
-    """Rezolvă toate ISIN-urile lipsă într-o singură cerere rapidă către OpenFIGI (0.5s)."""
-    lipsa = [x for x in lista_salvata if not x.get("ISIN") or x["ISIN"] in ("—", "None", "nan")]
-    if not lipsa:
         return False
-    exch_map = {".DE": "GY", ".L": "LN", ".PA": "FP", ".MC": "SM", ".MI": "IM", ".AS": "NA", ".SW": "SW"}
-    payload = list()
-    for x in lipsa[:60]:
-        sym = yf_sym(x["Tiker"])
-        base_tk = sym.split(".")[0].upper()
-        exch = next((v for k, v in exch_map.items() if sym.upper().endswith(k)), "US")
-        payload.append({"idType": "TICKER", "idValue": base_tk, "exchCode": exch})
-    try:
-        r = requests.post("https://openfigi.com", json=payload, headers={"Content-Type": "application/json"}, timeout=10)
-        if r.status_code == 200:
-            res_list = r.json()
-            schimbat = False
-            for item_req, item_res in zip(lipsa[:60], res_list):
-                if "data" in item_res and item_res["data"]:
-                    for d in item_res["data"]:
-                        cod = d.get("isin") or d.get("compositeFIGI")
-                        if cod:
-                            item_req["ISIN"] = str(cod).upper()
-                            schimbat = True
-                            break
-            return schimbat
-    except Exception:
-        pass
-    return False
+    groups = {"america": [], "germany": [], "uk": [], "france": [], "spain": [], "italy": []}
+    map_tv = {}
+    for x in lipsa:
+        s_up = yf_sym(x["Tiker"]).upper()
+        if s_up.endswith(".DE"): groups["germany"].append(f"XETR:{s_up[:-3]}"); map_tv[f"XETR:{s_up[:-3]}"] = x
+        elif s_up.endswith(".L"): groups["uk"].append(f"LSE:{s_up[:-2]}"); map_tv[f"LSE:{s_up[:-2]}"] = x
+        elif s_up.endswith(".PA"): groups["france"].append(f"EURONEXT:{s_up[:-3]}"); map_tv[f"EURONEXT:{s_up[:-3]}"] = x
+        elif s_up.endswith(".MC"): groups["spain"].append(f"BME:{s_up[:-3]}"); map_tv[f"BME:{s_up[:-3]}"] = x
+        elif s_up.endswith(".MI"): groups["italy"].append(f"MIL:{s_up[:-3]}"); map_tv[f"MIL:{s_up[:-3]}"] = x
+        elif "." not in s_up:
+            for ex in ("NYSE", "NASDAQ", "AMEX"):
+                groups["america"].append(f"{ex}:{s_up}")
+                map_tv[f"{ex}:{s_up}"] = x
+
+    schimbat = False
+    for scanner, tks in groups.items():
+        if not tks: continue
+        try:
+            u = "https://" + ".".join(["scanner", "tradingview", "com"]) + f"/{scanner}/scan"
+            r = requests.post(u, json={"symbols": {"tickers": tks}, "columns": ["isin"]}, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+            if r.status_code == 200:
+                for row in r.json().get("data", []):
+                    sym_ret = row.get("s", "")
+                    vals = row.get("d", [])
+                    if sym_ret in map_tv and vals and vals[0]:
+                        map_tv[sym_ret]["ISIN"] = str(vals[0]).upper()
+                        schimbat = True
+        except Exception:
+            pass
+    return schimbat
 
 @st.cache_data(ttl=604800)
 def rezolva_tiker_si_isin(query: str) -> tuple[str, str]:
@@ -143,7 +145,7 @@ def _date_tradingview(sym: str) -> dict:
         else: return dict()
 
         cols = ["name", "description", "sector", "industry", "price_earnings_ttm", "price_earnings_forward_fy", "price_sales_ratio", "price_book_fq", "price_target_1y", "price_target_1y_delta", "Recommend.All", "dividends_yield_current", "dividend_payout_ratio_ttm"]
-        u = f"https://tradingview.com{scanner}/scan"
+        u = "https://" + ".".join(["scanner", "tradingview", "com"]) + f"/{scanner}/scan"
         r = requests.post(u, json={"symbols": {"tickers": tickers}, "columns": cols}, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
         if r.status_code != 200: return dict()
         data = r.json().get("data", list())
