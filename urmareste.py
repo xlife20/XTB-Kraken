@@ -8,7 +8,7 @@ import yfinance as yf
 from utils import gh_get, gh_save, yf_sym, calc_tehnic_baza, stil_tabel
 
 FIS_URM = "urmareste.csv"
-BATCH_SIZE = 6
+BATCH_SIZE = 10
 ETF_SET = {"SXR8.DE", "SXRV.DE", "SPYD.DE", "FGEA.DE", "VGWE.DE", "COPX.L", "URNU.DE", "SGLD.L", "ISLN.L", "EGLN.L", "4GLD.DE", "VBTC.DE", "VETH.DE", "VT0P.DE"}
 REIT_BDC_SET = {"O", "VICI", "ARE", "MPW", "GLAD", "MAIN", "ARCC", "STAG", "PLD", "AMT", "EQIX", "SPG", "WPC", "NNN", "ADC"}
 USD_UK_SET = {"SGLD.L", "ISLN.L", "COPX.L", "EGLN.L"}
@@ -22,24 +22,35 @@ def stiri_fed(limit: int = 5):
     except Exception:
         return list()
 
-@st.cache_data(ttl=604800)
-def _cauta_isin_openfigi(sym: str) -> str:
-    try:
+def _populeaza_isin_batch(lista_salvata: list) -> bool:
+    """Rezolvă toate ISIN-urile lipsă într-o singură cerere rapidă către OpenFIGI (0.5s)."""
+    lipsa = [x for x in lista_salvata if not x.get("ISIN") or x["ISIN"] in ("—", "None", "nan")]
+    if not lipsa:
+        return False
+    exch_map = {".DE": "GY", ".L": "LN", ".PA": "FP", ".MC": "SM", ".MI": "IM", ".AS": "NA", ".SW": "SW"}
+    payload = list()
+    for x in lipsa[:60]:
+        sym = yf_sym(x["Tiker"])
         base_tk = sym.split(".")[0].upper()
-        exch_map = {".DE": "GY", ".L": "LN", ".PA": "FP", ".MC": "SM", ".MI": "IM", ".AS": "NA", ".SW": "SW"}
         exch = next((v for k, v in exch_map.items() if sym.upper().endswith(k)), "US")
-        payload = [{"idType": "TICKER", "idValue": base_tk, "exchCode": exch}]
-        r = requests.post("https://openfigi.com", json=payload, headers={"Content-Type": "application/json"}, timeout=8)
+        payload.append({"idType": "TICKER", "idValue": base_tk, "exchCode": exch})
+    try:
+        r = requests.post("https://openfigi.com", json=payload, headers={"Content-Type": "application/json"}, timeout=10)
         if r.status_code == 200:
-            data = r.json()
-            if data and "data" in data[0] and data[0]["data"]:
-                for item in data[0]["data"]:
-                    if item.get("isin"): return str(item["isin"]).upper()
-                    if item.get("compositeFIGI"): return str(item["compositeFIGI"]).upper()
-        time.sleep(0.35)
+            res_list = r.json()
+            schimbat = False
+            for item_req, item_res in zip(lipsa[:60], res_list):
+                if "data" in item_res and item_res["data"]:
+                    for d in item_res["data"]:
+                        cod = d.get("isin") or d.get("compositeFIGI")
+                        if cod:
+                            item_req["ISIN"] = str(cod).upper()
+                            schimbat = True
+                            break
+            return schimbat
     except Exception:
         pass
-    return "—"
+    return False
 
 @st.cache_data(ttl=604800)
 def rezolva_tiker_si_isin(query: str) -> tuple[str, str]:
@@ -64,7 +75,9 @@ def rezolva_tiker_si_isin(query: str) -> tuple[str, str]:
         pass
 
     if isin_out == "—":
-        isin_out = _cauta_isin_openfigi(sym_out)
+        tmp = [{"Tiker": sym_out, "ISIN": "—"}]
+        if _populeaza_isin_batch(tmp):
+            isin_out = tmp[0]["ISIN"]
 
     return sym_out, isin_out
 
@@ -360,6 +373,11 @@ def render_urmareste():
     else:
         lista_salvata = list()
 
+    if lista_salvata and _populeaza_isin_batch(lista_salvata):
+        if gh_save(FIS_URM, pd.DataFrame(lista_salvata), sha):
+            gh_get.clear()
+            st.rerun()
+
     c_in, c_add, c_del, c_ref = st.columns((3.2, 1.0, 1.1, 0.9))
     with c_in:
         nou_txt = st.text_input("Adaugă ISIN sau tiker:", key="urm_input", label_visibility="collapsed", placeholder="Introdu ISIN (ex: US0378331005) sau tiker (ex: LYB, GLAD, RHM.DE)...")
@@ -370,7 +388,7 @@ def render_urmareste():
         btn_del = st.button("🗑️ Șterge", use_container_width=True, disabled=(len(sel_rows) == 0))
     with c_ref:
         if st.button("🔄 Refresh", use_container_width=True):
-            for fn in (gh_get, _fundamente_7zile, _date_finviz, _date_tradingview, _tehnic_15min, _preturi_batch_1min, rezolva_tiker_si_isin, _cauta_isin_openfigi): fn.clear()
+            for fn in (gh_get, _fundamente_7zile, _date_finviz, _date_tradingview, _tehnic_15min, _preturi_batch_1min, rezolva_tiker_si_isin): fn.clear()
             st.session_state["urm_loaded_n"] = BATCH_SIZE
             st.rerun()
 
@@ -391,23 +409,10 @@ def render_urmareste():
         loaded_n = min(total_n, max(BATCH_SIZE, st.session_state.get("urm_loaded_n", BATCH_SIZE)))
 
         rezultate = list()
-        isin_actualizat = False
         for idx_r, row in enumerate(lista_salvata[:loaded_n]):
             sym_c = yf_sym(row["Tiker"])
-            isin_curent = row.get("ISIN", "—")
-            if not isin_curent or isin_curent in ("—", "None", "nan"):
-                _, isin_nou = rezolva_tiker_si_isin(sym_c)
-                if isin_nou and isin_nou != "—":
-                    row["ISIN"] = isin_nou
-                    isin_curent = isin_nou
-                    isin_actualizat = True
-            r = analiza_completa_10cap(sym_c, isin_curent, preturi_live.get(sym_c, 0.0))
+            r = analiza_completa_10cap(sym_c, row.get("ISIN", "—"), preturi_live.get(sym_c, 0.0))
             if r: rezultate.append(r)
-            if loaded_n < total_n and idx_r >= loaded_n - BATCH_SIZE: time.sleep(0.2)
-
-        if isin_actualizat:
-            if gh_save(FIS_URM, pd.DataFrame(lista_salvata), sha):
-                gh_get.clear()
 
         if rezultate:
             rezultate.sort(key=lambda x: x["Scor (0-100)"], reverse=True)
@@ -430,7 +435,7 @@ def render_urmareste():
 
         if loaded_n < total_n:
             st.session_state["urm_loaded_n"] = min(total_n, loaded_n + BATCH_SIZE)
-            time.sleep(0.5); st.rerun()
+            time.sleep(0.3); st.rerun()
     else:
         st.info("Lista `urmareste.csv` este goală. Introdu un **ISIN** sau un **Tiker** și apasă **➕ Adaugă**.")
 
