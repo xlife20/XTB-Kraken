@@ -1,10 +1,10 @@
 import pandas as pd, streamlit as st, yfinance as yf
-from utils import gh_get, prep_kr, fmt_dt, info_live, stil_tabel
+from utils import gh_get, prep_kr, fmt_dt, info_live, preload_info_live, stil_tabel
 from ui_components import get_active_theme
 
 KR_TABS = ["Portofoliu", "BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR", "Depunere"]
 
-@st.cache_data(ttl=55)
+@st.cache_data(ttl=300)
 def tbl_kraken(df):
     if df.empty or "type" not in df.columns: return pd.DataFrame()
     df = prep_kr(df); earn, stoc = {}, {}
@@ -21,10 +21,14 @@ def tbl_kraken(df):
                     if c > 0: stoc[m]["c"] += c; stoc[m]["v"] += abs(en)
                     elif c < 0 and stoc[m]["c"] > 0: p = min(1.0, abs(c) / stoc[m]["c"]); stoc[m]["v"] *= (1.0 - p); stoc[m]["c"] = max(0.0, stoc[m]["c"] + c)
     for m, ec in earn.items(): stoc.setdefault(m, {"c": 0.0, "v": 0.0}); stoc[m]["c"] += ec
+
+    tks_necesare = [f"{m}-EUR" for m, inf in stoc.items() if inf["c"] > 1e-5]
+    live_map = preload_info_live(tks_necesare)
+
     nm, rows = {"BTC":"Bitcoin EUR","ETH":"Ethereum EUR","SOL":"Solana EUR","XRP":"XRP EUR"}, list()
     for m, inf in stoc.items():
         if inf["c"] <= 1e-5: continue
-        tk = f"{m}-EUR"; dl = info_live(tk) or {"p": 0.0, "rsi": None, "sma": ""}
+        tk = f"{m}-EUR"; dl = live_map.get(tk) or info_live(tk) or {"p": 0.0, "rsi": None, "sma": ""}
         pc, ci, cc = dl["p"], inf["v"], max(0.0, inf["c"] - earn.get(m, 0.0)); pm = (ci / cc) if cc > 0 else 0.0; vp = inf["c"] * pc; pr = vp - ci
         rows.append({"Tiker": tk, "Monedă / Activ": nm.get(m, f"{m} EUR"), "Cantit.": round(inf["c"], 6), "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"], "Preț mediu": round(pm, 4 if pm < 5 else 2), "Preț curent": round(pc, 4 if pc < 5 else 2), "Valoare investită": round(ci, 2), "Valoare piață": round(vp, 2), "Recomp. Earn": round(earn.get(m, 0.0), 4), "Profit / Pierdere": round(pr, 2), "Rand. %": f"{(pr/ci*100):+.2f}%" if ci > 0 else "+0.00%", "_r": vp})
     res = pd.DataFrame(rows)
@@ -33,7 +37,7 @@ def tbl_kraken(df):
         res = res.sort_values("_r", ascending=False).drop(columns=["_r"]).reset_index(drop=True)
     return res
 
-@st.cache_data(ttl=55)
+@st.cache_data(ttl=300)
 def tbl_kraken_ist(df, pair):
     if df.empty or "type" not in df.columns: return pd.DataFrame()
     df, mt, rows = prep_kr(df), pair.split("-")[0].upper(), list()
@@ -52,18 +56,21 @@ def tbl_kraken_ist(df, pair):
     res = pd.DataFrame(rows)
     return res.sort_values("_s", ascending=False).drop(columns=["_s"]).reset_index(drop=True) if not res.empty else res
 
-@st.cache_data(ttl=55)
+@st.cache_data(ttl=300)
 def tbl_kraken_dep(df):
     if df.empty or "type" not in df.columns: return pd.DataFrame()
     df = prep_kr(df); rows = list()
-    for _, r in df[(df["type"].astype(str).str.lower() == "deposit") & (df["amt"] > 0)].iterrows():
+    dep_rows = df[(df["type"].astype(str).str.lower() == "deposit") & (df["amt"] > 0)]
+    non_eur = [f"{m}-EUR" for m in dep_rows["mon"].unique() if m != "EUR"]
+    live_map = preload_info_live(non_eur) if non_eur else {}
+    for _, r in dep_rows.iterrows():
         m, cant, fee = r["mon"], float(r["amt"]), float(r["fee_n"]); zs, zf = fmt_dt(r.get("time", ""))
-        ve = (cant - fee) if m == "EUR" else cant * ((info_live(f"{m}-EUR") or {}).get("p", 0.0))
+        ve = (cant - fee) if m == "EUR" else cant * ((live_map.get(f"{m}-EUR") or info_live(f"{m}-EUR") or {}).get("p", 0.0))
         rows.append({"_s": zs, "Data": zf, "Tip": "Depunere EUR" if m == "EUR" else f"Transfer {m}", "Activ": m, "Cantitate": round(cant, 2 if m == "EUR" else 6), "Taxă (€)": round(fee, 2), "Valoare (€)": round(ve, 2)})
     res = pd.DataFrame(rows)
     return res.sort_values("_s", ascending=False).drop(columns=["_s"]).reset_index(drop=True) if not res.empty else res
 
-@st.cache_data(ttl=55)
+@st.cache_data(ttl=300)
 def spark_7d(pairs):
     out = {}
     try:
@@ -81,11 +88,12 @@ def spark_7d(pairs):
 def kraken_cards_html(dk):
     th = get_active_theme()
     tk_df, pairs = tbl_kraken(dk), ("BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR")
+    live_map = preload_info_live(list(pairs))
     names = {"BTC-EUR": "Bitcoin", "ETH-EUR": "Ethereum", "SOL-EUR": "Solana", "XRP-EUR": "XRP"}
     sp_m = spark_7d(pairs); tot = float(tk_df["Valoare piață"].sum()) if not tk_df.empty else 0.0; cards = ""
     for p in pairs:
         row = tk_df[tk_df["Tiker"] == p].iloc[0] if (not tk_df.empty and p in tk_df["Tiker"].values) else None
-        dl = info_live(p) or {"p": 0.0, "rsi": None, "sma": ""}
+        dl = live_map.get(p) or info_live(p) or {"p": 0.0, "rsi": None, "sma": ""}
         pc, pm = (float(row["Preț curent"]), float(row["Preț mediu"])) if row is not None else (dl["p"], 0.0)
         cant, val, prof = (float(row["Cantit."]), float(row["Valoare piață"]), float(row["Profit / Pierdere"])) if row is not None else (0.0, 0.0, 0.0)
         rsi, sma = (row["RSI (14)"], row["vs SMA 200 %"]) if row is not None else (dl["rsi"], dl["sma"])
