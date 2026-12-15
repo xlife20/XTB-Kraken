@@ -30,7 +30,19 @@ def idx_html(tk, nm):
 def header_live():
     utc = datetime.now(timezone.utc)
     es, us = utc + timedelta(hours=1), utc - timedelta(hours=5)
-    st_f = lambda a, b: "<span style='color:#FF5722'>● ÎNCHIS</span>" if es.weekday() >= 5 else ("<span style='color:#facc15'>● AȘTEPT</span>" if es.hour*60+es.minute < a else ("<span style='color:#00FF66'>● DESCHIS</span>" if es.hour*60+es.minute <= b else "<span style='color:#FF5722'>● ÎNCHIS</span>"))
+    mins_es = es.hour * 60 + es.minute
+
+    def st_wall_street():
+        if es.weekday() >= 5: return "<span style='color:#FF5722'>● ÎNCHIS</span>"
+        if 930 <= mins_es <= 1320: return "<span style='color:#00FF66'>● DESCHIS</span>"
+        if 600 <= mins_es < 930: return "<span style='color:#facc15'>● PRE-MARKET</span>"
+        return "<span style='color:#FF5722'>● ÎNCHIS</span>"
+
+    def st_europa():
+        if es.weekday() >= 5: return "<span style='color:#FF5722'>● ÎNCHIS</span>"
+        if 540 <= mins_es <= 1050: return "<span style='color:#00FF66'>● DESCHIS</span>"
+        if 480 <= mins_es < 540: return "<span style='color:#facc15'>● PRE-MARKET</span>"
+        return "<span style='color:#FF5722'>● ÎNCHIS</span>"
 
     raw_x, _ = gh_get("date_xtb.csv")
     raw_k, _ = gh_get("date_kraken.csv")
@@ -62,7 +74,7 @@ def header_live():
     else:
         ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,th['c3'] if (px+pk)>=0 else th['c2'],'+' if (px+pk)>=0 else '')}"
 
-    clock_box = f"<div class='hud-box' style='flex:0 0 auto;padding:6px 12px;font-size:10px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;line-height:1.35;border-left:2px solid {th['c1']};white-space:nowrap;'><div style='border-bottom:1px solid #1e3a5f;padding-bottom:2px;margin-bottom:2px;font-weight:700;'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div>🇺🇸 US: {st_f(930,1320)}</div><div>🇪🇺 EU: {st_f(540,1050)}</div><div>₿ CRYPTO: <span style='color:#00FF66'>● LIVE</span></div></div>"
+    clock_box = f"<div class='hud-box' style='flex:0 0 auto;padding:6px 14px;font-size:10px;display:flex;align-items:center;gap:12px;border-left:2px solid {th['c1']};white-space:nowrap;'><div style='display:flex;flex-direction:column;justify-content:center;text-align:left;border-right:1px solid #1e3a5f;padding-right:10px;line-height:1.45;font-weight:700;'><div>🕒 {es:%H:%M} Madrid</div><div>🕒 {us:%H:%M} New York</div></div><div style='display:flex;flex-direction:column;justify-content:center;text-align:left;line-height:1.4;'><div>🇺🇸 Wall Street: {st_wall_street()}</div><div>🇪🇺 Europa (EU): {st_europa()}</div><div>₿ Crypto 24/7: <span style='color:#00FF66'>● LIVE</span></div></div></div>"
     st.markdown(f"<div style='display:flex;gap:6px;align-items:stretch;margin-bottom:8px;'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}{clock_box}{ch}</div>", unsafe_allow_html=True)
 
 def toggle(k):
@@ -110,3 +122,4 @@ if st.session_state.b1: render_xtb(HR)
 elif st.session_state.b2: render_kraken(HR)
 elif st.session_state.b3: render_recomandat(HR)
 else: render_acasa(HR)
+
