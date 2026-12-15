@@ -120,7 +120,7 @@ def _date_tradingview(sym: str) -> dict:
 
         cols = ["name", "description", "sector", "industry", "price_earnings_ttm", "price_earnings_forward_fy", "price_sales_ratio", "price_book_fq", "price_target_1y", "price_target_1y_delta", "Recommend.All", "dividends_yield_current", "dividend_payout_ratio_ttm"]
         u = f"https://tradingview.com{scanner}/scan"
-        payload = {"symbols": {"tickers": [tv_sym]}, "columns": cols} if tv_sym else {"filter": [{"left": "name", "operation": "equal", "right": s_up}, {"left": "exchange", "operation": "in_range", "right": ["NYSE", "NASDAQ", "AMEX"]}], "columns": cols, "range":}
+        payload = {"symbols": {"tickers": [tv_sym]}, "columns": cols} if tv_sym else {"filter": [{"left": "name", "operation": "equal", "right": s_up}, {"left": "exchange", "operation": "in_range", "right": ["NYSE", "NASDAQ", "AMEX"]}], "columns": cols, "range": (0, 2)}
         r = requests.post(u, json=payload, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
         if r.status_code != 200: return dict()
         data = r.json().get("data", list())
