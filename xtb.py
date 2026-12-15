@@ -1,6 +1,6 @@
 from datetime import datetime
 import pandas as pd, streamlit as st
-from utils import LUNI, gh_get, num, cur_xtb, yf_sym, fx_live, fx_ist, info_live, stil_tabel
+from utils import LUNI, gh_get, num, cur_xtb, yf_sym, fx_live, fx_ist, info_live, preload_info_live, stil_tabel
 from urmareste import render_urmareste
 from ui_components import get_active_theme
 
@@ -21,7 +21,7 @@ def open_xtb(df):
     op["pu"] = (op["val_xtb"] - op["prof_xtb"]).clip(lower=0)
     return op[op["v"] > 0]
 
-@st.cache_data(ttl=55)
+@st.cache_data(ttl=300)
 def tbl_xtb(df):
     df = cur_xtb(df); op = open_xtb(df)
     if op.empty: return pd.DataFrame()
@@ -50,11 +50,13 @@ def tbl_xtb(df):
     c_in = next((c for c in op.columns if "instrument" in str(c).lower() and "position" not in str(c).lower()), None)
     c_id = "Instrument/Position" if "Instrument/Position" in op.columns else ("Position" if "Position" in op.columns else ("Position ID" if "Position ID" in op.columns else None))
     dts = [c for c in op.columns if "open time" in str(c).lower()]
+
+    live_map = preload_info_live(op[c_tk].dropna().unique().tolist())
     fx, rows = fx_live(), list()
 
     for sym, g in op.groupby(c_tk, sort=False):
         ss = str(sym).strip(); yfs = yf_sym(ss); act = float(g["v"].sum()); pm = float((g["v"] * g["pr"]).sum() / act)
-        dl = info_live(yfs) or {"nume": yfs, "sec": "Acțiuni", "mon": "GBP" if ss.upper().endswith(".UK") else ("USD" if ss.upper().endswith(".US") else "EUR"), "p": pm, "rsi": None, "sma": "", "div": 0.0}
+        dl = live_map.get(yfs) or info_live(yfs) or {"nume": yfs, "sec": "Acțiuni", "mon": "GBP" if ss.upper().endswith(".UK") else ("USD" if ss.upper().endswith(".US") else "EUR"), "p": pm, "rsi": None, "sma": "", "div": 0.0}
         if ss.upper().endswith(".UK") and dl["mon"] == "GBP" and pm > dl["p"] * 20: pm /= 100.0
 
         ri = name_by_tk.get(ss.upper(), "")
@@ -114,7 +116,7 @@ def tbl_xtb(df):
         res = res.sort_values("_r", ascending=False).drop(columns=["_r"]).reset_index(drop=True)
     return res
 
-@st.cache_data(ttl=55)
+@st.cache_data(ttl=300)
 def tbl_div(df):
     df = cur_xtb(df)
     if df.empty or "_tip_raport" not in df.columns: return pd.DataFrame(), pd.DataFrame()
