@@ -1,20 +1,8 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym, stil_tabel
+from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym, stil_tabel, clasifica_activ
 from xtb import tbl_xtb, tbl_div
 from kraken import tbl_kraken
 from ui_components import get_active_theme
-
-def _clasifica(row):
-    tk = str(row["Tiker"]).upper()
-    nm = str(row["Companie"]).lower()
-    sec = str(row.get("Sector", "")).upper()
-    if row["Platformă"] == "Kraken" or any(k in tk for k in ("BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "LINK", "BTCE", "ETHE", "VBTC", "VETH", "21XB", "21XE")) or any(w in nm for w in ("bitcoin", "ethereum", "crypto", "solana")):
-        return "Crypto"
-    if any(w in nm.upper() for w in ("ETC", "PHYSICAL GOLD", "PHYSICAL SILVER", "GOLD", "SILVER", "COMMODIT")) or tk in ("SGLD.L", "SSLN.L", "PHAU.L", "PHAG.L", "4GLD.DE"):
-        return "Mărfuri / ETC"
-    if sec == "ETF" or any(w in nm.upper() for w in ("ETF", "ETN", "ISHARES", "VANGUARD", "INVESCO", "WISDOMTREE", "AMUNDI", "XTRACKERS", "SPDR")):
-        return "ETF-uri"
-    return "Acțiuni"
 
 def _bar_html(titlu, items, culori):
     tot = sum(v for _, v in items) or 1.0
@@ -52,7 +40,7 @@ def render_acasa(hr):
         return
 
     all_df = pd.concat(frames, ignore_index=True)
-    all_df["Clasă"] = all_df.apply(_clasifica, axis=1)
+    all_df["Clasă"] = all_df.apply(lambda r: clasifica_activ(r["Tiker"], r["Companie"], r.get("Sector", ""), r["Platformă"]), axis=1)
     tot_pia = float(all_df["Valoare piață"].sum()) or 1.0
     all_df["Pondere %"] = all_df["Valoare piață"].apply(lambda x: f"{(x / tot_pia * 100):.2f}%")
 
