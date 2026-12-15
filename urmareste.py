@@ -22,7 +22,11 @@ def stiri_fed(limit: int = 5):
     except Exception:
         return list()
 
+def _populeaza_isin_batch(lista_salvata: list) -> bool:
+    lipsa = [x for x in lista_salvata if not x.get("ISIN") or x["ISIN"] in ("—", "None", "nan")]
+    if not lipsa:
         return False
+
     groups = {"america": [], "germany": [], "uk": [], "france": [], "spain": [], "italy": []}
     map_tv = {}
     for x in lipsa:
