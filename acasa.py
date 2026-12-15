@@ -2,6 +2,7 @@ import pandas as pd, streamlit as st
 from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym, stil_tabel
 from xtb import tbl_xtb, tbl_div
 from kraken import tbl_kraken
+from ui_components import get_active_theme
 
 def _clasifica(row):
     tk = str(row["Tiker"]).upper()
@@ -22,10 +23,11 @@ def _bar_html(titlu, items, culori):
         pct = (val / tot) * 100
         if pct > 0:
             segs += f"<div style='width:{pct:.2f}%;background:{col};height:100%;' title='{lbl}: {val:,.2f} € ({pct:.1f}%)'></div>"
-        leg += f"<div class='ac-leg-item'><span class='ac-dot' style='background:{col};'></span><span>{lbl}</span><b>{pct:.1f}%</b> <span class='ac-sub'>({val:,.0f} €)</span></div>"
-    return f"<div class='ac-card'><div class='ac-ttl'>{titlu}</div><div class='ac-bar'>{segs}</div><div class='ac-leg'>{leg}</div></div>"
+        leg += f"<div style='display:flex;align-items:center;gap:4px;'><span style='width:8px;height:8px;border-radius:50%;background:{col};display:inline-block;'></span><span>{lbl}</span><b>{pct:.1f}%</b> <span class='ac-sub'>({val:,.0f} €)</span></div>"
+    return f"<div class='ac-card'><div class='ac-ttl'>{titlu}</div><div style='display:flex;width:100%;height:10px;background:#0b111e;border-radius:5px;overflow:hidden;margin-bottom:8px;'>{segs}</div><div style='display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:#e2e8f0;'>{leg}</div></div>"
 
 def render_acasa(hr):
+    th = get_active_theme()
     st.markdown(hr, unsafe_allow_html=True)
     raw_x, _ = gh_get("date_xtb.csv")
     raw_k, _ = gh_get("date_kraken.csv")
@@ -70,14 +72,7 @@ def render_acasa(hr):
         rsi = r["RSI (14)"]
         if pd.notna(rsi) and (rsi <= 30 or rsi >= 70):
             semnal = "🟢 Supravândut (RSI ≤ 30)" if rsi <= 30 else "🔴 Supracumpărat (RSI ≥ 70)"
-            alerte.append({
-                "Tiker": r["Tiker"],
-                "Sursă": r["Platformă"],
-                "Preț curent": f"{r['Preț curent']} {r['Mon.']}",
-                "RSI (14)": round(float(rsi), 1),
-                "vs SMA 200": r["vs SMA 200 %"] or "—",
-                "Semnal": semnal
-            })
+            alerte.append({"Tiker": r["Tiker"], "Sursă": r["Platformă"], "Preț curent": f"{r['Preț curent']} {r['Mon.']}", "RSI (14)": round(float(rsi), 1), "vs SMA 200": r["vs SMA 200 %"] or "—", "Semnal": semnal})
     for w in st.session_state.get("watchlist", list()):
         yfs = yf_sym(w)
         if yfs not in set(all_df["Tiker"]):
@@ -85,49 +80,27 @@ def render_acasa(hr):
             if dl and dl["rsi"] is not None and (dl["rsi"] <= 30 or dl["rsi"] >= 70):
                 semnal = "🟢 Supravândut (RSI ≤ 30)" if dl["rsi"] <= 30 else "🔴 Supracumpărat (RSI ≥ 70)"
                 p_fmt = round(dl["p"], 4 if dl["p"] < 5 else 2)
-                alerte.append({
-                    "Tiker": yfs,
-                    "Sursă": "Urmărește",
-                    "Preț curent": f"{p_fmt} {dl['mon']}",
-                    "RSI (14)": dl["rsi"],
-                    "vs SMA 200": dl["sma"] or "—",
-                    "Semnal": semnal
-                })
+                alerte.append({"Tiker": yfs, "Sursă": "Urmărește", "Preț curent": f"{p_fmt} {dl['mon']}", "RSI (14)": dl["rsi"], "vs SMA 200": dl["sma"] or "—", "Semnal": semnal})
 
-    css = """
-    <style>
-    .ac-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; font-family: 'Segoe UI', sans-serif; }
-    .ac-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; font-family: 'Segoe UI', sans-serif; }
-    .ac-card { background: #132238; border: 1px solid #26436c; border-radius: 8px; padding: 10px 12px; }
-    .ac-ttl { font-size: 11px; font-weight: 700; color: #93c5fd; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px; }
-    .ac-bar { display: flex; width: 100%; height: 10px; background: #0b111e; border-radius: 5px; overflow: hidden; margin-bottom: 8px; }
-    .ac-leg { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: #e2e8f0; }
-    .ac-leg-item { display: flex; align-items: center; gap: 4px; }
-    .ac-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-    .ac-sub { color: #94a3b8; font-size: 10px; }
-    .ac-pas-val { font-size: 16px; font-weight: 800; color: #34d399; }
-    .ac-pas-sub { font-size: 10.5px; color: #94a3b8; margin-top: 2px; }
-    </style>
-    """
-    b1 = _bar_html("Distribuție pe Platforme", [("XTB", val_xtb), ("Kraken", val_kr)], ["#3b82f6", "#facc15"])
-    b2 = _bar_html("Distribuție pe Clase de Active", clase_vals, ["#34d399", "#60a5fa", "#facc15", "#f472b6"])
+    b1 = _bar_html("Distribuție pe Platforme", [("XTB", val_xtb), ("Kraken", val_kr)], [th["c1"], th["c2"]])
+    b2 = _bar_html("Distribuție pe Clase de Active", clase_vals, [th["c3"], th["c1"], th["c2"], "#A855F7"])
     pasiv_html = f"""
-    <div class='ac-grid3'>
+    <div style='display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0;'>
         <div class='ac-card'><div class='ac-ttl'>💰 Dividende Nete Încasate (XTB)</div><div class='ac-pas-val'>{div_incasat:,.2f} €</div><div class='ac-pas-sub'>Total istoric net după impozit</div></div>
-        <div class='ac-card'><div class='ac-ttl'>📅 Estimare Dividende / An (XTB)</div><div class='ac-pas-val' style='color:#60a5fa;'>{div_est_an:,.2f} €</div><div class='ac-pas-sub'>Proiecție anuală pe deținerile actuale</div></div>
-        <div class='ac-card'><div class='ac-ttl'>🪙 Recompense Staking / Earn (Kraken)</div><div class='ac-pas-val' style='color:#facc15;'>{earn_kr:,.2f} €</div><div class='ac-pas-sub'>Valoare live a monedelor primite gratuit</div></div>
+        <div class='ac-card'><div class='ac-ttl'>📅 Estimare Dividende / An (XTB)</div><div class='ac-pas-val' style='color:{th["c1"]} !important;'>{div_est_an:,.2f} €</div><div class='ac-pas-sub'>Proiecție anuală pe deținerile actuale</div></div>
+        <div class='ac-card'><div class='ac-ttl'>🪙 Recompense Staking / Earn (Kraken)</div><div class='ac-pas-val' style='color:{th["c2"]} !important;'>{earn_kr:,.2f} €</div><div class='ac-pas-sub'>Valoare live a monedelor primite gratuit</div></div>
     </div>
     """
-    st.markdown(f"{css}<div class='ac-grid2'>{b1}{b2}</div>{pasiv_html}", unsafe_allow_html=True)
+    st.markdown(f"<div style='display:grid;grid-template-columns:1fr 1fr;gap:10px;'>{b1}{b2}</div>{pasiv_html}", unsafe_allow_html=True)
 
     c_top, c_al = st.columns([1.35, 1])
     with c_top:
-        st.markdown("<div style='font-size:12px;font-weight:700;color:#facc15;margin:2px 0 6px 0;'>🏆 Top 5 Poziții din Portofoliu (XTB + Kraken)</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='hud-title' style='margin:4px 0;'>🏆 Top 5 Poziții din Portofoliu (XTB + Kraken)</div>", unsafe_allow_html=True)
         top5 = all_df.sort_values("Valoare piață", ascending=False).head(5)[["Tiker", "Companie", "Platformă", "Valoare piață", "Profit / Pierdere", "Rand. %", "Pondere %"]].reset_index(drop=True)
         st.dataframe(stil_tabel(top5), use_container_width=True, hide_index=True)
 
     with c_al:
-        st.markdown("<div style='font-size:12px;font-weight:700;color:#facc15;margin:2px 0 6px 0;'>🔔 Alerte Tehnice Automate (RSI)</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='hud-title' style='margin:4px 0;'>🔔 Alerte Tehnice Automate (RSI)</div>", unsafe_allow_html=True)
         if alerte:
             st.dataframe(stil_tabel(pd.DataFrame(alerte)), use_container_width=True, hide_index=True)
         else:
