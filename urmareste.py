@@ -1,5 +1,6 @@
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 import feedparser
 import pandas as pd
 import requests
@@ -87,7 +88,7 @@ def rezolva_tiker_si_isin(query: str) -> tuple[str, str]:
 
     return sym_out, isin_out
 
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=300)
 def _preturi_batch_1min(tikere_tuple: tuple) -> dict:
     if not tikere_tuple: return dict()
     out = dict()
@@ -104,9 +105,10 @@ def _preturi_batch_1min(tikere_tuple: tuple) -> dict:
                     if s.endswith(".L") and s not in USD_UK_SET and p > 100: p /= 100.0
                     out[s] = p
         else:
+            lvl0 = set(data.columns.get_level_values(0))
             for s in syms:
                 try:
-                    if s in data.columns.get_level_values(0):
+                    if s in lvl0:
                         ser = data[s]["Close"].dropna()
                         if not ser.empty:
                             p = float(ser.iloc[-1])
@@ -115,7 +117,6 @@ def _preturi_batch_1min(tikere_tuple: tuple) -> dict:
                 except Exception: pass
     except Exception: pass
     return out
-
 @st.cache_data(ttl=604800)
 def _date_finviz(sym: str) -> dict:
     if "." in sym: return dict()
@@ -222,7 +223,6 @@ def _tehnic_15min(sym: str) -> dict:
         teh["rezistenta"] = float(high.tail(60).max())
         return teh
     except Exception: return dict()
-
 def analiza_completa_10cap(raw_sym: str, isin_cod: str = "—", pret_live: float = 0.0):
     sym = yf_sym(raw_sym)
     try:
@@ -346,7 +346,6 @@ def analiza_completa_10cap(raw_sym: str, isin_cod: str = "—", pret_live: float
         }
     except Exception:
         return None
-
 def _render_fisa_10_capitole(item: dict):
     d, mon = item["_detalii"], item["Mon."]
     st.markdown(f"#### 📋 Analiză în 10 capitole: {item['Companie']} (`{item['Tiker']}` | ISIN: `{item['ISIN']}`) — Scor: **{item['Scor (0-100)']}/100** ({item['Concluzie']})")
@@ -414,11 +413,13 @@ def render_urmareste():
         total_n = len(lista_salvata)
         loaded_n = min(total_n, max(BATCH_SIZE, st.session_state.get("urm_loaded_n", BATCH_SIZE)))
 
-        rezultate = list()
-        for idx_r, row in enumerate(lista_salvata[:loaded_n]):
+        batch_curent = lista_salvata[:loaded_n]
+        def _proc_row(row):
             sym_c = yf_sym(row["Tiker"])
-            r = analiza_completa_10cap(sym_c, row.get("ISIN", "—"), preturi_live.get(sym_c, 0.0))
-            if r: rezultate.append(r)
+            return analiza_completa_10cap(sym_c, row.get("ISIN", "—"), preturi_live.get(sym_c, 0.0))
+
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            rezultate = [r for r in ex.map(_proc_row, batch_curent) if r is not None]
 
         if rezultate:
             rezultate.sort(key=lambda x: x["Scor (0-100)"], reverse=True)
