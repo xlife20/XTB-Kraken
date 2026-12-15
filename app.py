@@ -26,16 +26,8 @@ def idx_html(tk, nm):
     except Exception:
         return f"<div class='hud-box' style='flex:0 0 85px;padding:6px 8px;text-align:center;'><div class='hud-title' style='font-size:9px;'>{nm}</div><div class='hud-val' style='font-size:13px;'>—</div></div>"
 
-def refresh_live():
-    for fn in (gh_get, fx_live, info_live, spark_7d, tbl_xtb, tbl_div, tbl_kraken, tbl_kraken_ist, tbl_kraken_dep, idx_html):
-        fn.clear()
-
 @st.fragment(run_every=60)
 def header_live():
-    now = time.time()
-    if "t0" not in st.session_state or (now - st.session_state.t0) >= 59.0:
-        st.session_state.t0 = now
-        refresh_live()
     utc = datetime.now(timezone.utc)
     es, us = utc + timedelta(hours=1), utc - timedelta(hours=5)
     st_f = lambda a, b: "<span style='color:#FF5722'>● ÎNCHIS</span>" if es.weekday() >= 5 else ("<span style='color:#facc15'>● AȘTEPT</span>" if es.hour*60+es.minute < a else ("<span style='color:#00FF66'>● DESCHIS</span>" if es.hour*60+es.minute <= b else "<span style='color:#FF5722'>● ÎNCHIS</span>"))
