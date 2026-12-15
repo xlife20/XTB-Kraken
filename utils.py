@@ -1,9 +1,11 @@
 import base64, hashlib, io
+from concurrent.futures import ThreadPoolExecutor
 import pandas as pd, requests, streamlit as st, yfinance as yf
 
 URL = f"https://{'.'.join(['api', 'github', 'com'])}/repos/{st.secrets.get('GITHUB_REPO', 'xlife20/XTB-Kraken')}/contents/"
 HDR = {"Authorization": f"token {st.secrets.get('GITHUB_TOKEN', '')}", "Accept": "application/vnd.github.v3+json"}
 LUNI = {1:"Ian",2:"Feb",3:"Mar",4:"Apr",5:"Mai",6:"Iun",7:"Iul",8:"Aug",9:"Sep",10:"Oct",11:"Noi",12:"Dec"}
+USD_UK_SET = {"SGLD.L", "ISLN.L", "COPX.L", "EGLN.L"}
 
 @st.cache_data(ttl=300)
 def gh_get(f):
@@ -74,14 +76,25 @@ def calc_tehnic_baza(close: pd.Series) -> dict:
         "macd": float(macd.iloc[-1]), "macd_sig": float(macd_sig.iloc[-1])
     }
 
-@st.cache_data(ttl=55)
+@st.cache_data(ttl=300)
 def fx_live():
     c = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}
-    for m in ["USD", "GBP", "CHF", "PLN", "DKK", "SEK"]:
-        try:
-            tk = yf.Ticker(f"EUR{m}=X"); p = getattr(tk.fast_info, "last_price", None) or float(tk.history(period="1d", interval="1m")["Close"].iloc[-1])
-            if p > 0: c[m] = 1.0 / float(p)
-        except Exception: pass
+    monede = ["USD", "GBP", "CHF", "PLN", "DKK", "SEK"]
+    tickers = [f"EUR{m}=X" for m in monede]
+    try:
+        data = yf.download(tickers, period="2d", interval="1d", progress=False, group_by="ticker", threads=True)
+        if data is not None and not data.empty:
+            lvl0 = set(data.columns.get_level_values(0))
+            for m, tk in zip(monede, tickers):
+                try:
+                    if tk in lvl0:
+                        ser = data[tk]["Close"].dropna()
+                        if not ser.empty and float(ser.iloc[-1]) > 0:
+                            c[m] = 1.0 / float(ser.iloc[-1])
+                except Exception:
+                    pass
+    except Exception:
+        pass
     return c
 
 @st.cache_data(ttl=3600)
@@ -95,25 +108,113 @@ def fx_ist(m, dt_s):
     except Exception: pass
     return {"USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}.get(m, 1.0)
 
-@st.cache_data(ttl=55)
+@st.cache_data(ttl=86400)
+def _meta_simbol_24h(sym: str) -> dict:
+    try:
+        tk = yf.Ticker(sym)
+        inf = tk.info or {}
+        return {
+            "nume": inf.get("longName") or inf.get("shortName") or sym,
+            "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"),
+            "mon": str(inf.get("currency") or ""),
+            "div": float(inf.get("dividendRate") or 0.0),
+        }
+    except Exception:
+        return {"nume": sym, "sec": "Acțiuni", "mon": "", "div": 0.0}
+
+@st.cache_data(ttl=300)
+def _istoric_batch_1y(syms_tuple: tuple) -> dict:
+    if not syms_tuple:
+        return {}
+    out = {}
+    syms = list(syms_tuple)
+    try:
+        data = yf.download(syms, period="1y", interval="1d", progress=False, group_by="ticker", threads=True)
+        if data is None or data.empty:
+            return out
+        if len(syms) == 1:
+            s = syms[0]
+            if "Close" in data.columns:
+                ser = data["Close"].dropna()
+                if not ser.empty:
+                    out[s] = ser
+        else:
+            lvl0 = set(data.columns.get_level_values(0))
+            for s in syms:
+                if s in lvl0:
+                    ser = data[s]["Close"].dropna()
+                    if not ser.empty:
+                        out[s] = ser
+    except Exception:
+        pass
+    return out
+
+def preload_info_live(syms_list: list) -> dict:
+    unice = tuple(sorted({yf_sym(s) for s in syms_list if s}))
+    if not unice:
+        return {}
+    hist_map = _istoric_batch_1y(unice)
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        metas = dict(zip(unice, ex.map(_meta_simbol_24h, unice)))
+
+    rez = {}
+    for sym in unice:
+        cl = hist_map.get(sym)
+        if cl is None or cl.empty:
+            continue
+        p = float(cl.iloc[-1])
+        meta = metas.get(sym, {"nume": sym, "sec": "Acțiuni", "mon": "", "div": 0.0})
+        if sym.upper() in USD_UK_SET:
+            m = "USD"
+        else:
+            m = meta["mon"] or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD"))
+            if m == "GBp" or (sym.endswith(".L") and p > 100):
+                p /= 100.0
+                cl = cl / 100.0
+                m = "GBP"
+        teh = calc_tehnic_baza(cl)
+        rez[sym] = {
+            "nume": meta["nume"],
+            "sec": meta["sec"],
+            "mon": m.upper(),
+            "p": p,
+            "rsi": teh["rsi"] if len(cl) >= 15 else None,
+            "sma": teh["sma_pct"],
+            "div": meta["div"],
+        }
+    return rez
+
+@st.cache_data(ttl=300)
 def info_live(sym):
     try:
-        tk = yf.Ticker(sym); cl = tk.history(period="1y")["Close"].dropna()
+        res_batch = preload_info_live([sym])
+        if sym in res_batch:
+            return res_batch[sym]
+
+        tk = yf.Ticker(sym)
+        cl = tk.history(period="1y")["Close"].dropna()
         if cl.empty: return None
         p = float(getattr(tk.fast_info, "last_price", None) or cl.iloc[-1])
         cl_l = pd.concat([cl.iloc[:-1], pd.Series([p], index=[cl.index[-1]])])
-        try: inf = tk.info or {}
-        except Exception: inf = {}
-        usd_uk = {"SGLD.L", "ISLN.L", "COPX.L", "EGLN.L"}
-        if sym.upper() in usd_uk:
+        meta = _meta_simbol_24h(sym)
+        if sym.upper() in USD_UK_SET:
             m = "USD"
         else:
-            m = str(inf.get("currency") or getattr(tk.fast_info, "currency", "") or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD")))
+            m = meta["mon"] or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD"))
             if m == "GBp" or (sym.endswith(".L") and p > 100):
                 p /= 100.0; cl_l /= 100.0; m = "GBP"
         teh = calc_tehnic_baza(cl_l)
-        return {"nume": inf.get("longName") or inf.get("shortName") or sym, "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"), "mon": m.upper(), "p": p, "rsi": teh["rsi"] if len(cl_l) >= 15 else None, "sma": teh["sma_pct"], "div": float(inf.get("dividendRate") or 0.0)}
-    except Exception: return None
+        return {
+            "nume": meta["nume"],
+            "sec": meta["sec"],
+            "mon": m.upper(),
+            "p": p,
+            "rsi": teh["rsi"] if len(cl_l) >= 15 else None,
+            "sma": teh["sma_pct"],
+            "div": meta["div"],
+        }
+    except Exception:
+        return None
 
 def stil_tabel(df):
     if df is None or df.empty: return df
@@ -176,3 +277,4 @@ def parse_pct(s):
         return float(v) if v not in ("", "—", "None", "nan") else None
     except Exception:
         return None
+
