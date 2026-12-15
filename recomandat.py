@@ -1,42 +1,20 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym, stil_tabel
+from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym, stil_tabel, clasifica_activ, parse_pct
 from xtb import tbl_xtb
 from kraken import tbl_kraken
 from ui_components import get_active_theme
 
-def _clasifica_activ(row):
-    tk = str(row["Tiker"]).upper()
-    nm = str(row["Companie"]).lower()
-    sec = str(row.get("Sector", "")).upper()
-    if row["Platformă"] == "Kraken" or any(k in tk for k in ("BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "LINK", "BTCE", "ETHE", "VBTC", "VETH", "21XB", "21XE")) or any(w in nm for w in ("bitcoin", "ethereum", "crypto", "solana")):
-        return "Crypto"
-    if any(w in nm.upper() for w in ("ETC", "PHYSICAL GOLD", "PHYSICAL SILVER", "GOLD", "SILVER", "COMMODIT")) or tk in ("SGLD.L", "SSLN.L", "PHAU.L", "PHAG.L", "4GLD.DE"):
-        return "Mărfuri / ETC"
-    if sec == "ETF" or any(w in nm.upper() for w in ("ETF", "ETN", "ISHARES", "VANGUARD", "INVESCO", "WISDOMTREE", "AMUNDI", "XTRACKERS", "SPDR")):
-        return "ETF-uri"
-    return "Acțiuni"
-
-def _act_din_text(s):
-    try: return float(str(s).split("•")[0].replace("act.", "").strip())
-    except Exception: return 0.0
-
-def _parse_sma(s):
-    try:
-        v = str(s).replace("%", "").replace("+", "").strip()
-        return float(v) if v not in ("", "—", "None", "nan") else None
-    except Exception: return None
-
 def _analiza_pozitie(row):
     th = get_active_theme()
     rsi = row["RSI (14)"] if pd.notna(row["RSI (14)"]) else None
-    sma = _parse_sma(row["vs SMA 200 %"])
-    rand = _parse_sma(row["Rand. %"]) or 0.0
-    pond = _parse_sma(row["Pond. Total %"]) or 0.0
+    sma = parse_pct(row["vs SMA 200 %"])
+    rand = parse_pct(row["Rand. %"]) or 0.0
+    pond = parse_pct(row["Pond. Total %"]) or 0.0
     if pond >= 15.0:
         return "⚖️ Risc Concentrare", f"Deține {pond:.1f}% din portofoliu — evită suplimentarea acum", "#a855f7", "2. Echilibrare"
     if rsi is not None and rsi <= 30:
         if sma is not None and sma < -12:
-            return "🟢 Cumpărareputernică", f"Supravândut sever (RSI {rsi:.1f}) și {sma:.1f}% sub SMA 200", th["c3"], "1. Oportunități"
+            return "🟢 Cumpărare Puternică", f"Supravândut sever (RSI {rsi:.1f}) și {sma:.1f}% sub SMA 200", th["c3"], "1. Oportunități"
         return "🟢 Cumpărare (DCA)", f"Zonă de supravânzare (RSI {rsi:.1f}) — preț atractiv pentru acumulare", th["c3"], "1. Oportunități"
     if sma is not None and sma <= -15 and (rsi is None or rsi < 42):
         return "🟢 Cumpărare (Retroceso)", f"Corecție majoră ({sma:.1f}% sub SMA 200) cu RSI {rsi if rsi is not None else '—'}", th["c3"], "1. Oportunități"
@@ -76,7 +54,7 @@ def render_recomandat(hr):
     all_df = pd.concat(frames, ignore_index=True)
     tot_pia = float(all_df["Valoare piață"].sum()) or 1.0
     all_df["Pond. Total %"] = all_df["Valoare piață"].apply(lambda x: f"{(x / tot_pia * 100):.2f}%")
-    all_df["Clasă"] = all_df.apply(_clasifica_activ, axis=1)
+    all_df["Clasă"] = all_df.apply(lambda r: clasifica_activ(r["Tiker"], r["Companie"], r.get("Sector", ""), r["Platformă"]), axis=1)
 
     rez = all_df.apply(_analiza_pozitie, axis=1)
     all_df["Acțiune Recomandată"] = [r[0] for r in rez]
@@ -125,7 +103,7 @@ def render_recomandat(hr):
             dl = info_live(sym)
             if dl:
                 rsi_w = dl["rsi"]
-                sma_w = _parse_sma(dl["sma"])
+                sma_w = parse_pct(dl["sma"])
                 if rsi_w is not None and rsi_w <= 35: act_w = "🟢 Intrare Atractivă (RSI ≤ 35)"
                 elif sma_w is not None and sma_w <= -10: act_w = "🟢 Preț Redus (Sub SMA 200)"
                 elif rsi_w is not None and rsi_w >= 70: act_w = "🔴 Prea Scump Acum (RSI ≥ 70)"
