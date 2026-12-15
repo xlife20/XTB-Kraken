@@ -8,7 +8,6 @@ THEMES = {
 }
 
 def apply_global_theme():
-    """Aplică tema selectată pe orice pagină din aplicație."""
     if "theme_name" not in st.session_state:
         st.session_state.theme_name = "⚡ Quantum Cyan & Orange"
     if "hud_shape" not in st.session_state:
@@ -29,15 +28,15 @@ def apply_global_theme():
     .hud-val {{ font-family: 'JetBrains Mono', monospace; font-size: 1.55rem; font-weight: 700; color: #FFFFFF; text-shadow: 0 0 12px {th['c1']}70; }}
     .hud-sub {{ font-size: 0.78rem; color: #64748B; margin-top: 4px; }}
     .seg-bar {{ display: flex; width: 100%; height: 12px; background: #0B1120; border-radius: 4px; overflow: hidden; margin: 10px 0; border: 1px solid {th['c1']}40; }}
-    div.stButton > button, div[data-testid="stPopover"] > button {{ background: linear-gradient(90deg, {th['c1']}20 0%, rgba(15, 23, 42, 0.9) 100%) !important; color: #E2E8F0 !important; font-family: 'Orbitron', sans-serif !important; font-size: 0.74rem !important; border: 1px solid {th['c1']}55 !important; {btn_clip} padding: 0.55rem 0.8rem !important; }}
+    div.stButton > button, div[data-testid="stPopover"] > button {{ background: linear-gradient(90deg, {th['c1']}20 0%, rgba(15, 23, 42, 0.9) 100%) !important; color: #E2E8F0 !important; font-family: 'Orbitron', sans-serif !important; font-size: 0.74rem !important; border: 1px solid {th['c1']}55 !important; {btn_clip} padding: 0.55rem 0.6rem !important; }}
     div.stButton > button:hover, div[data-testid="stPopover"] > button:hover {{ border-color: {th['c2']} !important; color: #FFFFFF !important; }}
-    div[data-testid="stPopover"] svg {{ display: none !important; }}
+    div[data-testid="stPopover"] > button p {{ font-size: 1.1rem !important; margin: 0 !important; }}
+    div[data-testid="stPopover"] > button svg {{ display: none !important; }}
     </style>
     """, unsafe_allow_html=True)
     return th
 
 def render_kpi_card(title, value, subtitle="", accent="c1"):
-    """Desenează un card KPI futurist în orice pagină."""
     th = THEMES[st.session_state.get("theme_name", "⚡ Quantum Cyan & Orange")]
     color = th.get(accent, "#00F3FF")
     st.markdown(f"""
@@ -49,7 +48,6 @@ def render_kpi_card(title, value, subtitle="", accent="c1"):
     """, unsafe_allow_html=True)
 
 def render_settings_button():
-    """Afișează iconița ⚙️ de setări oriunde o apelezi."""
     with st.popover("⚙️", use_container_width=True):
         st.markdown("**🎨 Personalizare Design**")
         new_th = st.selectbox("Temă Culori", list(THEMES.keys()), index=list(THEMES.keys()).index(st.session_state.theme_name))
