@@ -151,3 +151,21 @@ def stil_tabel(df):
         elif c in ("Acțiuni", "Recomp. Earn"): fmt[c] = lambda x: f"{x:.4f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
         elif c in ("Cantit.", "Cantitate"): fmt[c] = lambda x: f"{x:.6f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
     return styler.format(fmt, na_rep="—") if fmt else styler
+def clasifica_activ(tiker: str, companie: str = "", sector: str = "", platforma: str = "XTB") -> str:
+    tk = str(tiker).upper().strip()
+    nm = str(companie).lower()
+    sec = str(sector).upper()
+    if platforma == "Kraken" or any(k in tk for k in ("BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "LINK", "BTCE", "ETHE", "VBTC", "VETH", "21XB", "21XE", "VT0P")) or any(w in nm for w in ("bitcoin", "ethereum", "crypto", "solana")):
+        return "Crypto"
+    if any(w in nm.upper() for w in ("ETC", "PHYSICAL GOLD", "PHYSICAL SILVER", "GOLD", "SILVER", "COMMODIT")) or tk in ("SGLD.L", "SSLN.L", "PHAU.L", "PHAG.L", "4GLD.DE", "EGLN.L", "ISLN.L"):
+        return "Mărfuri / ETC"
+    if sec == "ETF" or any(w in nm.upper() for w in ("ETF", "ETN", "ISHARES", "VANGUARD", "INVESCO", "WISDOMTREE", "AMUNDI", "XTRACKERS", "SPDR")):
+        return "ETF-uri"
+    return "Acțiuni"
+
+def parse_pct(s):
+    try:
+        v = str(s).replace("%", "").replace("+", "").replace(",", ".").strip()
+        return float(v) if v not in ("", "—", "None", "nan") else None
+    except Exception:
+        return None
