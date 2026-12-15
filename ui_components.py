@@ -7,13 +7,15 @@ THEMES = {
     "🟣 Cyberpunk Neon": {"bg": "radial-gradient(circle at 15% 10%, #240B36 0%, #0B0514 60%, #05020A 100%)", "c1": "#FF007F", "c2": "#00F3FF", "c3": "#A855F7"},
 }
 
-def apply_global_theme():
+def get_active_theme():
     if "theme_name" not in st.session_state:
         st.session_state.theme_name = "⚡ Quantum Cyan & Orange"
     if "hud_shape" not in st.session_state:
         st.session_state.hud_shape = "Colțuri Teșite (Sci-Fi)"
+    return THEMES[st.session_state.theme_name]
 
-    th = THEMES[st.session_state.theme_name]
+def apply_global_theme():
+    th = get_active_theme()
     is_sci_fi = "Teșite" in st.session_state.hud_shape
     clip_css = "clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));" if is_sci_fi else "border-radius: 12px;"
     btn_clip = "clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);" if is_sci_fi else "border-radius: 8px;"
@@ -22,30 +24,43 @@ def apply_global_theme():
     <style>
     @import url('https://googleapis.com');
     .stApp {{ background: {th['bg']}; color: #E2E8F0 !important; font-family: 'Inter', sans-serif; }}
-    header[data-testid="stHeader"] {{ background: rgba(6, 9, 17, 0.85); }}
-    .hud-box {{ background: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(8, 12, 24, 0.95) 100%); border: 1px solid {th['c1']}55; {clip_css} padding: 14px 18px; box-shadow: 0 0 20px {th['c1']}18; }}
-    .hud-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.72rem; color: #94A3B8; letter-spacing: 1.2px; text-transform: uppercase; margin-bottom: 6px; }}
-    .hud-val {{ font-family: 'JetBrains Mono', monospace; font-size: 1.55rem; font-weight: 700; color: #FFFFFF; text-shadow: 0 0 12px {th['c1']}70; }}
-    .hud-sub {{ font-size: 0.78rem; color: #64748B; margin-top: 4px; }}
-    .seg-bar {{ display: flex; width: 100%; height: 12px; background: #0B1120; border-radius: 4px; overflow: hidden; margin: 10px 0; border: 1px solid {th['c1']}40; }}
-    div.stButton > button, div[data-testid="stPopover"] > button {{ background: linear-gradient(90deg, {th['c1']}20 0%, rgba(15, 23, 42, 0.9) 100%) !important; color: #E2E8F0 !important; font-family: 'Orbitron', sans-serif !important; font-size: 0.74rem !important; border: 1px solid {th['c1']}55 !important; {btn_clip} padding: 0.55rem 0.6rem !important; }}
+    .block-container {{ padding: 0.8rem 1.2rem 3rem 1.2rem !important; max-width: 100% !important; }}
+    header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] {{ display: none !important; }}
+    
+    /* CARDURI UNIFICATE PENTRU TOATE PAGINILE */
+    .hud-box, .ac-card, .kc {{
+        background: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(8, 12, 24, 0.95) 100%) !important;
+        border: 1px solid {th['c1']}55 !important;
+        {clip_css}
+        padding: 12px 16px;
+        box-shadow: 0 0 20px {th['c1']}18;
+    }}
+    .hud-title, .ac-ttl {{ font-family: 'Orbitron', sans-serif; font-size: 0.72rem; color: {th['c1']} !important; letter-spacing: 1.1px; text-transform: uppercase; margin-bottom: 6px; }}
+    .hud-val {{ font-family: 'JetBrains Mono', monospace; font-size: 1.5rem; font-weight: 700; color: #FFFFFF; text-shadow: 0 0 12px {th['c1']}70; }}
+    .hud-sub, .ac-pas-sub, .ac-sub {{ font-size: 0.76rem; color: #94A3B8; margin-top: 3px; }}
+    .ac-pas-val {{ font-family: 'JetBrains Mono', monospace; font-size: 1.35rem; font-weight: 800; color: {th['c3']} !important; }}
+    .kc-sym {{ font-family: 'Orbitron', sans-serif; font-size: 14px; font-weight: 800; color: {th['c1']} !important; }}
+    .kc-bar-fill {{ background: linear-gradient(90deg, {th['c1']}, {th['c2']}) !important; }}
+
+    /* BUTOANE & NAVIGARE */
+    div.stButton > button, div[data-testid="stPopover"] > button {{
+        background: linear-gradient(90deg, {th['c1']}20 0%, rgba(15, 23, 42, 0.9) 100%) !important;
+        color: #E2E8F0 !important;
+        font-family: 'Orbitron', sans-serif !important;
+        font-size: 0.74rem !important;
+        border: 1px solid {th['c1']}55 !important;
+        {btn_clip}
+        padding: 0.5rem 0.6rem !important;
+    }}
     div.stButton > button:hover, div[data-testid="stPopover"] > button:hover {{ border-color: {th['c2']} !important; color: #FFFFFF !important; }}
+    button[kind="primary"], button[kind="primary"] * {{ color: {th['c2']} !important; border-color: {th['c2']} !important; }}
+    div.stButton > button[kind="tertiary"] {{ background: transparent !important; border: none !important; clip-path: none !important; padding: 0 !important; }}
+    div.stButton > button[kind="tertiary"] p {{ font-family: 'Inter', sans-serif !important; font-size: 12px !important; color: #E2E8F0 !important; }}
     div[data-testid="stPopover"] > button p {{ font-size: 1.1rem !important; margin: 0 !important; }}
     div[data-testid="stPopover"] > button svg {{ display: none !important; }}
     </style>
     """, unsafe_allow_html=True)
     return th
-
-def render_kpi_card(title, value, subtitle="", accent="c1"):
-    th = THEMES[st.session_state.get("theme_name", "⚡ Quantum Cyan & Orange")]
-    color = th.get(accent, "#00F3FF")
-    st.markdown(f"""
-    <div class="hud-box" style="border-left: 3px solid {color};">
-        <div class="hud-title">{title}</div>
-        <div class="hud-val" style="color:{color}">{value}</div>
-        <div class="hud-sub">{subtitle}</div>
-    </div>
-    """, unsafe_allow_html=True)
 
 def render_settings_button():
     with st.popover("⚙️", use_container_width=True):
