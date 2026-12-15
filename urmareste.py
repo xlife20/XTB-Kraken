@@ -16,7 +16,7 @@ USD_UK_SET = {"SGLD.L", "ISLN.L", "COPX.L", "EGLN.L"}
 @st.cache_data(ttl=600)
 def stiri_fed(limit: int = 5):
     try:
-        u = "https://federalreserve.gov"
+        u = "https://" + ".".join(["www", "federalreserve", "gov"]) + "/feeds/press_all.xml"
         feed = feedparser.parse(u)
         return [{"Data": e.get("published", "")[:16], "Comunicat Fed": e.get("title", ""), "Link": e.get("link", "")} for e in feed.entries[:limit]]
     except Exception:
@@ -65,7 +65,7 @@ def rezolva_tiker_si_isin(query: str) -> tuple[str, str]:
     hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     sym_out, isin_out = (q if is_isin else yf_sym(q)), (q if is_isin else "—")
     try:
-        u = "https://yahoo.com"
+        u = "https://" + ".".join(["query2", "finance", "yahoo", "com"]) + "/v1/finance/search"
         r = requests.get(u, params={"q": q, "quotesCount": 6, "newsCount": 0}, headers=hdr, timeout=8)
         if r.status_code == 200:
             quotes = r.json().get("quotes", list())
@@ -120,8 +120,8 @@ def _preturi_batch_1min(tikere_tuple: tuple) -> dict:
 def _date_finviz(sym: str) -> dict:
     if "." in sym: return dict()
     try:
-        u = "https://finviz.com" + sym.upper()
-        hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://finviz.com"}
+        u = "https://" + ".".join(["finviz", "com"]) + "/quote.ashx?t=" + sym.upper()
+        hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://" + ".".join(["finviz", "com"])}
         r = requests.get(u, headers=hdr, timeout=10)
         if r.status_code != 200: return dict()
         tds = re.findall(r"<td[^>]*>(.*?)</td>", r.text, re.S)
@@ -148,7 +148,7 @@ def _date_tradingview(sym: str) -> dict:
         elif "." not in s_up: tickers, scanner = [f"NYSE:{s_up}", f"NASDAQ:{s_up}", f"AMEX:{s_up}"], "america"
         else: return dict()
 
-        cols = ["name", "description", "sector", "industry", "price_earnings_ttm", "price_earnings_forward_fy", "price_sales_ratio", "price_book_fq", "price_target_1y", "price_target_1y_delta", "Recommend.All", "dividends_yield_current", "dividend_payout_ratio_ttm"]
+        cols = ["name", "description", "sector", "industry", "price_earnings_ttm", "price_earnings_forward_fy", "price_sales_ratio", "price_book_fq", "price_target_average", "Recommend.All", "dividends_yield_current", "dividend_payout_ratio_ttm"]
         u = "https://" + ".".join(["scanner", "tradingview", "com"]) + f"/{scanner}/scan"
         r = requests.post(u, json={"symbols": {"tickers": tickers}, "columns": cols}, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
         if r.status_code != 200: return dict()
@@ -156,10 +156,10 @@ def _date_tradingview(sym: str) -> dict:
         if not data: return dict()
         d = data[0].get("d", list())
         if len(d) < len(cols): return dict()
-        rec_val = d[10]
+        rec_val = d[9]
         rec_str = "N/A"
         if isinstance(rec_val, (int, float)): rec_str = "STRONG_BUY" if rec_val >= 0.5 else ("BUY" if rec_val >= 0.1 else ("HOLD" if rec_val > -0.1 else "SELL"))
-        return {"nume": d[1] or "", "sector": d[2] or "", "industrie": d[3] or "", "pe": float(d[4] or 0.0), "f_pe": float(d[5] or 0.0), "ps": float(d[6] or 0.0), "pb": float(d[7] or 0.0), "target_mean": float(d[8] or 0.0), "rec_key": rec_str, "div_yield_pct": float(d[11] or 0.0), "payout": float(d[12] or 0.0)}
+        return {"nume": d[1] or "", "sector": d[2] or "", "industrie": d[3] or "", "pe": float(d[4] or 0.0), "f_pe": float(d[5] or 0.0), "ps": float(d[6] or 0.0), "pb": float(d[7] or 0.0), "target_mean": float(d[8] or 0.0), "rec_key": rec_str, "div_yield_pct": float(d[10] or 0.0), "payout": float(d[11] or 0.0)}
     except Exception: return dict()
 
 @st.cache_data(ttl=604800)
