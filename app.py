@@ -22,9 +22,9 @@ def idx_html(tk, nm):
         p = (lp - c.iloc[-2]) / c.iloc[-2] * 100
         clr = "#00FF66" if p >= 0 else "#FF5722"
         arr = "▲" if p >= 0 else "▼"
-        return f"<div class='hud-box' style='flex:0 0 85px;padding:6px 8px;text-align:center;border-left:2px solid {th['c1']};'><div class='hud-title' style='font-size:9px;margin:0;'>{nm}</div><div class='hud-val' style='font-size:13px;'>{lp:,.1f}</div><div style='font-size:10px;font-weight:700;color:{clr}'>{arr} {p:+.2f}%</div></div>"
+        return f"<div class='hud-box' style='flex:1 1 0;min-width:0;padding:8px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:2px solid {th['c1']};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{nm}</div><div class='hud-val' style='font-size:13px;margin:2px 0;white-space:nowrap;'>{lp:,.1f}</div><div style='font-size:10px;font-weight:700;color:{clr};white-space:nowrap;'>{arr} {p:+.2f}%</div></div>"
     except Exception:
-        return f"<div class='hud-box' style='flex:0 0 85px;padding:6px 8px;text-align:center;'><div class='hud-title' style='font-size:9px;'>{nm}</div><div class='hud-val' style='font-size:13px;'>—</div></div>"
+        return f"<div class='hud-box' style='flex:1 1 0;min-width:0;padding:8px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{nm}</div><div class='hud-val' style='font-size:13px;margin:2px 0;'>—</div></div>"
 
 @st.fragment(run_every=60)
 def header_live():
@@ -53,16 +53,16 @@ def header_live():
     px = float(tx["Profit / Pierdere"].sum()) if not tx.empty else 0.0
     pk = float(((tk["Cantit."] - tk["Recomp. Earn"]) * tk["Preț curent"] - tk["Valoare investită"]).sum()) if not tk.empty else 0.0
 
-    box = lambda t, s, v, c=th["c3"], sg="": f"<div class='hud-box' style='flex:1;padding:6px 10px;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;'>{t} <span style='color:#64748B'>({s})</span></div><div class='hud-val' style='color:{c};font-size:15px;margin-top:2px;'>{sg}{v:,.2f} €</div></div>"
+    box = lambda t, s, v, c=th["c3"], sg="": f"<div class='hud-box' style='flex:1.15 1 0;min-width:0;padding:8px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{t} <span style='color:#64748B'>({s})</span></div><div class='hud-val' style='color:{c};font-size:15px;margin-top:3px;white-space:nowrap;'>{sg}{v:,.2f} €</div></div>"
 
     if st.session_state.get("b1"):
         ch = f"{box('Depozit','XTB',dep_x,th['c1'])}{box('Retragere','XTB',ret_x,th['c2'],'-' if ret_x>0 else '')}{box('Investit','XTB',inv_x,'#38BDF8')}{box('Profit','XTB',px,th['c3'] if px>=0 else th['c2'],'+' if px>0 else '')}{box('Divident','Net XTB',div_x,th['c3'] if div_x>=0 else th['c2'])}"
     elif st.session_state.get("b2"):
         ch = f"{box('Depozit','Kraken',dep_k,th['c1'])}{box('Retragere','Kraken',ret_k,th['c2'],'-' if ret_k>0 else '')}{box('Investit','Kraken',inv_k,'#38BDF8')}{box('EARN','Kraken',earn_k,'#facc15')}{box('Profit','Kraken',pk,th['c3'] if pk>=0 else th['c2'],'+' if pk>0 else '')}"
     else:
-        ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,th['c3'] if (px+pk)>=0 else th['c2'],'+' if (px+pk)>0 else '')}"
+        ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,th['c3'] if (px+pk)>=0 else th['c2'],'+' if (px+pk)>=0 else '')}"
 
-    clock_box = f"<div class='hud-box' style='flex:0 0 auto;padding:6px 10px;font-size:10px;border-left:2px solid {th['c1']};'><div style='border-bottom:1px solid #1e3a5f;padding-bottom:2px;margin-bottom:2px;font-weight:700;'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div>🇺🇸 US: {st_f(930,1320)} &nbsp; 🇪🇺 EU: {st_f(540,1050)} &nbsp; ₿ <span style='color:#00FF66'>● LIVE</span></div></div>"
+    clock_box = f"<div class='hud-box' style='flex:0 0 auto;padding:6px 12px;font-size:10px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;line-height:1.35;border-left:2px solid {th['c1']};white-space:nowrap;'><div style='border-bottom:1px solid #1e3a5f;padding-bottom:2px;margin-bottom:2px;font-weight:700;'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div>🇺🇸 US: {st_f(930,1320)}</div><div>🇪🇺 EU: {st_f(540,1050)}</div><div>₿ CRYPTO: <span style='color:#00FF66'>● LIVE</span></div></div>"
     st.markdown(f"<div style='display:flex;gap:6px;align-items:stretch;margin-bottom:8px;'>{idx_html('^GSPC','S&P 500')}{idx_html('^IXIC','NASDAQ')}{idx_html('^VIX','VIX')}{clock_box}{ch}</div>", unsafe_allow_html=True)
 
 def toggle(k):
