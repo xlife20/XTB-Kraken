@@ -1,7 +1,5 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, prep_kr, yf_sym, stil_tabel, clasifica_activ, parse_pct, get_watchlist, preload_info_live
-from xtb import tbl_xtb
-from kraken import tbl_kraken
+from utils import yf_sym, stil_tabel, parse_pct, get_watchlist, preload_info_live, get_portofoliu_combinat
 from ui_components import get_active_theme
 
 def _analiza_pozitie(row):
@@ -11,7 +9,7 @@ def _analiza_pozitie(row):
     rand = parse_pct(row["Rand. %"]) or 0.0
     pond = parse_pct(row["Pond. Total %"]) or 0.0
     if pond >= 15.0:
-        return "⚖️ Risc Concentrare", f"Deține {pond:.1f}% din portofoliu — evită suplimentarea acum", "#a855f7", "2. Echilibrare"
+        return "⚖️ Risc Concentrare", f"Deține {pond:.1f}% din selecție — evită suplimentarea acum", "#a855f7", "2. Echilibrare"
     if rsi is not None and rsi <= 30:
         if sma is not None and sma < -12:
             return "🟢 Cumpărare Puternică", f"Supravândut sever (RSI {rsi:.1f}) și {sma:.1f}% sub SMA 200", th["c3"], "1. Oportunități"
@@ -29,32 +27,41 @@ def _analiza_pozitie(row):
 def render_recomandat(hr):
     th = get_active_theme()
     st.markdown(hr, unsafe_allow_html=True)
-    raw_x, _ = gh_get("date_xtb.csv")
-    raw_k, _ = gh_get("date_kraken.csv")
-    dx, dk = cur_xtb(raw_x), prep_kr(raw_k)
-    tx, tk = tbl_xtb(dx), tbl_kraken(dk)
+    base_df = get_portofoliu_combinat()
 
-    frames = []
-    if not tx.empty:
-        x_sub = tx[["Tiker", "Companie", "Sector", "Preț curent", "Mon.", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
-        x_sub["Platformă"] = "XTB"
-        frames.append(x_sub)
-    if not tk.empty:
-        k_sub = tk[["Tiker", "Monedă / Activ", "Preț curent", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
-        k_sub = k_sub.rename(columns={"Monedă / Activ": "Companie"})
-        k_sub["Mon."] = "EUR"
-        k_sub["Sector"] = "Crypto"
-        k_sub["Platformă"] = "Kraken"
-        frames.append(k_sub)
-
-    if not frames:
+    if base_df.empty:
         st.info("Nu există încă date în portofoliu. Importă rapoartele XTB sau Kraken pentru a genera recomandări automate.")
         return
 
-    all_df = pd.concat(frames, ignore_index=True)
+    with st.expander("🧪 Simulare / Experiment Portofoliu (Alege activele incluse în calcul)", expanded=False):
+        c_mod, c_sel = st.columns((1, 3))
+        with c_mod:
+            mod_sim = st.radio(
+                "Preset selecție:",
+                ["Toate activele", "Doar XTB", "Selecție manuală"],
+                key="sim_mod_rec",
+                label_visibility="collapsed"
+            )
+        toate_tk = base_df["Tiker"].tolist()
+        xtb_tk = base_df[base_df["Platformă"] == "XTB"]["Tiker"].tolist()
+        def_sel = xtb_tk if mod_sim == "Doar XTB" else toate_tk
+        with c_sel:
+            sel_tk = st.multiselect(
+                "Active incluse în simulare:",
+                options=toate_tk,
+                default=def_sel,
+                key=f"sim_ms_{mod_sim}",
+                label_visibility="collapsed",
+                placeholder="Selectează unul sau mai multe tikere pentru test..."
+            )
+
+    all_df = base_df[base_df["Tiker"].isin(sel_tk)].copy().reset_index(drop=True) if sel_tk else base_df.iloc[0:0].copy()
+    if all_df.empty:
+        st.warning("Selectează cel puțin un activ în panoul de simulare de mai sus.")
+        return
+
     tot_pia = float(all_df["Valoare piață"].sum()) or 1.0
     all_df["Pond. Total %"] = all_df["Valoare piață"].apply(lambda x: f"{(x / tot_pia * 100):.2f}%")
-    all_df["Clasă"] = all_df.apply(lambda r: clasifica_activ(r["Tiker"], r["Companie"], r.get("Sector", ""), r["Platformă"]), axis=1)
 
     rez = all_df.apply(_analiza_pozitie, axis=1)
     all_df["Acțiune Recomandată"] = [r[0] for r in rez]
@@ -72,7 +79,7 @@ def render_recomandat(hr):
         <div class='hud-box' style='border-left:3px solid {th["c3"]};padding:10px 14px;'><div class='hud-title'>🟢 Oportunități DCA</div><div class='hud-val' style='color:{th["c3"]};font-size:20px;'>{c_buy}</div><div class='hud-sub'>Active supravândute / în corecție</div></div>
         <div class='hud-box' style='border-left:3px solid {th["c1"]};padding:10px 14px;'><div class='hud-title'>🔵 Păstrează (Hold)</div><div class='hud-val' style='color:{th["c1"]};font-size:20px;'>{c_hold}</div><div class='hud-sub'>Poziții echilibrate în trend</div></div>
         <div class='hud-box' style='border-left:3px solid {th["c2"]};padding:10px 14px;'><div class='hud-title'>🔴 Supraîncălzite</div><div class='hud-val' style='color:{th["c2"]};font-size:20px;'>{c_sell}</div><div class='hud-sub'>RSI ≥ 75 — zonă de marcaj profit</div></div>
-        <div class='hud-box' style='border-left:3px solid #a855f7;padding:10px 14px;'><div class='hud-title'>⚖️ Concentrare Ridicată</div><div class='hud-val' style='color:#c084fc;font-size:20px;'>{c_conc}</div><div class='hud-sub'>Poziții peste 15% din portofoliu</div></div>
+        <div class='hud-box' style='border-left:3px solid #a855f7;padding:10px 14px;'><div class='hud-title'>⚖️ Concentrare Ridicată</div><div class='hud-val' style='color:#c084fc;font-size:20px;'>{c_conc}</div><div class='hud-sub'>Poziții peste 15% din selecție</div></div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -95,11 +102,11 @@ def render_recomandat(hr):
     cols_show = ["Platformă", "Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 200 %", "Acțiune Recomandată", "Explicație Tehnică"]
     st.dataframe(stil_tabel(df_view[cols_show]), use_container_width=True, hide_index=True)
 
-    wl_syms = [yf_sym(w) for w in get_watchlist() if yf_sym(w) not in set(all_df["Tiker"])]
+    wl_syms = [yf_sym(w) for w in get_watchlist() if yf_sym(w) not in set(base_df["Tiker"])]
     if wl_syms:
         st.markdown("<div class='hud-title' style='margin:12px 0 4px 0;'>👁️ Oportunități din Lista Urmărește (Nedeținute încă)</div>", unsafe_allow_html=True)
         wl_live = preload_info_live(wl_syms)
-        wl_rows = []
+        wl_rows = list()
         for sym in wl_syms:
             dl = wl_live.get(sym)
             if dl:
