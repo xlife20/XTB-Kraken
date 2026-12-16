@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo
 import pandas as pd, streamlit as st, yfinance as yf
 
 from ui_components import apply_global_theme, render_settings_button
-from utils import num, get_xtb_curat, get_kraken_curat
-from xtb import tbl_xtb, render_xtb
+from utils import num, get_xtb_curat, get_kraken_curat, get_portofoliu_combinat
+from xtb import tbl_xtb, tbl_div, render_xtb
 from kraken import tbl_kraken, tbl_kraken_dep, render_kraken
 from recomandat import render_recomandat
 from import_date import render_import
@@ -76,21 +76,34 @@ def header_live():
     col_pn = lambda v: "#00FF66" if v >= 0 else "#FF5722"
     sgn_pn = lambda v: "+" if v > 0 else ""
 
-    box = lambda t, s, v, c=th["c3"], sg="": f"<div class='hud-box' style='flex:1.15 1 0;min-width:0;padding:8px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{t} <span style='color:#64748B'>({s})</span></div><div class='hud-val' style='color:{c} !important;font-size:15px;margin-top:3px;white-space:nowrap;'>{sg}{v:,.2f} €</div></div>"
+    def box(t, s, v, c=th["c3"], sg=""):
+        sub = f" <span style='color:#64748B'>({s})</span>" if s else ""
+        return f"<div class='hud-box' style='flex:1.15 1 0;min-width:0;padding:8px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{t}{sub}</div><div class='hud-val' style='color:{c} !important;font-size:15px;margin-top:3px;white-space:nowrap;'>{sg}{v:,.2f} €</div></div>"
 
     if st.session_state.get("b1"):
         ch = f"{box('Depozit','XTB',dep_x,th['c1'])}{box('Retragere','XTB',ret_x,th['c2'],'-' if ret_x>0 else '')}{box('Investit','XTB',inv_x,'#38BDF8')}{box('Profit','XTB',px,col_pn(px),sgn_pn(px))}{box('Divident','Net XTB',div_x,col_pn(div_x),sgn_pn(div_x))}"
     elif st.session_state.get("b2"):
         ch = f"{box('Depozit','Kraken',dep_k,th['c1'])}{box('Retragere','Kraken',ret_k,th['c2'],'-' if ret_k>0 else '')}{box('Investit','Kraken',inv_k,'#38BDF8')}{box('EARN','Kraken',earn_k,'#facc15')}{box('Profit','Kraken',pk,col_pn(pk),sgn_pn(pk))}"
     elif st.session_state.get("b3"):
-        inv_tot = inv_x + inv_k
-        prof_tot = px + pk
-        castig_tot = prof_tot + div_x + earn_k
+        base_df = get_portofoliu_combinat()
+        sel_tk = st.session_state.get("rec_selected_tickers")
+        if sel_tk is None and not base_df.empty:
+            sel_tk = base_df["Tiker"].tolist()
+        sel_set = set(sel_tk or [])
+
+        sub_df = base_df[base_df["Tiker"].isin(sel_set)] if not base_df.empty else pd.DataFrame()
+        inv_sel = float(sub_df["Valoare investită"].sum()) if not sub_df.empty else 0.0
+        prof_sel = float(sub_df["Profit / Pierdere"].sum()) if not sub_df.empty else 0.0
+
+        d_sum, _ = tbl_div(dx)
+        div_sel = float(d_sum[d_sum["Tiker"].isin(sel_set)]["Net (€)"].sum()) if not d_sum.empty else 0.0
+
+        castig_sel = prof_sel + div_sel
         ch = (
-            f"{box('Investit', 'Total', inv_tot, '#38BDF8')}"
-            f"{box('Profit', 'Total', prof_tot, col_pn(prof_tot), sgn_pn(prof_tot))}"
-            f"{box('Divident', 'Net XTB', div_x, col_pn(div_x), sgn_pn(div_x))}"
-            f"{box('Câștig', 'Total', castig_tot, col_pn(castig_tot), sgn_pn(castig_tot))}"
+            f"{box('Investit', '', inv_sel, '#38BDF8')}"
+            f"{box('Profit', '', prof_sel, col_pn(prof_sel), sgn_pn(prof_sel))}"
+            f"{box('Divident', '', div_sel, col_pn(div_sel), sgn_pn(div_sel))}"
+            f"{box('Câștig', '', castig_sel, col_pn(castig_sel), sgn_pn(castig_sel))}"
         )
     else:
         ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,col_pn(px+pk),sgn_pn(px+pk))}"
@@ -106,7 +119,7 @@ def toggle(k):
         for x in ("b1", "b2", "b3"):
             if x != k: st.session_state[x] = False
 
-for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", None), ("kr_tab", None), ("watchlist", list())]:
+for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", None), ("kr_tab", None), ("watchlist", list()), ("rec_selected_tickers", None)]:
     st.session_state.setdefault(k, v)
 
 header_live()
@@ -142,4 +155,3 @@ if st.session_state.b1: render_xtb(HR)
 elif st.session_state.b2: render_kraken(HR)
 elif st.session_state.b3: render_recomandat(HR)
 else: render_acasa(HR)
-
