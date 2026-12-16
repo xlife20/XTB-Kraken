@@ -246,13 +246,18 @@ def render_recomandat(hr):
 
     st.markdown(f"""
     <style>
-    .rec-wrap {{ max-height: 460px; overflow-y: auto; overflow-x: auto; border: 1px solid {th['c1']}44; border-radius: 8px; background: {th['surf']}; }}
-    .rec-tbl {{ width: 100%; border-collapse: collapse; font-size: 12.5px; color: {th['txt']}; }}
-    .rec-tbl thead th {{ position: sticky; top: 0; z-index: 5; background: {th['surf2']}; color: #94a3b8; font-weight: 700; text-align: left; padding: 9px 10px; border-bottom: 1px solid {th['c1']}55; white-space: nowrap; }}
+    .rec-wrap {{ max-height: 480px; overflow-y: auto; overflow-x: hidden; border: 1px solid {th['c1']}44; border-radius: 8px; background: {th['surf']}; }}
+    .rec-tbl {{ width: 100%; table-layout: auto; border-collapse: collapse; font-size: 11.5px; color: {th['txt']}; }}
+    .rec-tbl thead th {{
+        position: sticky; top: 0; z-index: 5; background: {th['surf2']}; color: #94a3b8;
+        font-weight: 700; text-align: left; padding: 6px 5px; border-bottom: 1px solid {th['c1']}55;
+        white-space: normal; line-height: 1.15; font-size: 10.5px; vertical-align: bottom;
+    }}
     .rec-tbl tbody tr:nth-child(odd) {{ background: {th['surf']}; }}
     .rec-tbl tbody tr:nth-child(even) {{ background: {th['surf2']}; }}
     .rec-tbl tbody tr:hover {{ background: {th['c1']}18; }}
-    .rec-tbl td {{ padding: 7px 10px; border-bottom: 1px solid #1e293b; white-space: nowrap; }}
+    .rec-tbl td {{ padding: 6px 5px; border-bottom: 1px solid #1e293b; white-space: nowrap; }}
+    .rec-tbl td:nth-child(3) {{ max-width: 135px; overflow: hidden; text-overflow: ellipsis; }}
     .rec-tip {{ position: relative; cursor: help; border-bottom: 1px dotted #64748b; }}
     .rec-tip:hover::after {{
         content: attr(data-tip);
