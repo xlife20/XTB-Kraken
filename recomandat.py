@@ -1,8 +1,10 @@
 import pandas as pd, streamlit as st
-from utils import yf_sym, stil_tabel, parse_pct, get_watchlist, preload_info_live, get_portofoliu_combinat, get_xtb_curat, clasifica_activ
+from utils import gh_get, gh_save, yf_sym, stil_tabel, parse_pct, get_watchlist, preload_info_live, get_portofoliu_combinat, get_xtb_curat, clasifica_activ
 from xtb import open_xtb
 from urmareste import rezolva_tiker_si_isin
 from ui_components import get_active_theme
+
+FIS_REC = "recomandat_sel.csv"
 
 def _analiza_pozitie(row):
     th = get_active_theme()
@@ -66,17 +68,25 @@ def _build_manual_rows(manual_syms: list) -> pd.DataFrame:
 def render_recomandat(hr):
     th = get_active_theme()
     st.markdown(hr, unsafe_allow_html=True)
+
     comb_df = get_portofoliu_combinat()
     xtb_df = comb_df[comb_df["Platformă"] == "XTB"].copy().reset_index(drop=True) if not comb_df.empty else pd.DataFrame()
+    xtb_map_df = xtb_df.set_index("Tiker", drop=False) if not xtb_df.empty else pd.DataFrame()
+
+    df_rec_saved, sha_rec = gh_get(FIS_REC)
+    if df_rec_saved.empty or "Tiker" not in df_rec_saved.columns:
+        lista_activa = xtb_df["Tiker"].tolist() if not xtb_df.empty else list()
+        if lista_activa:
+            gh_save(FIS_REC, pd.DataFrame({"Tiker": lista_activa}), sha_rec)
+            gh_get.clear()
+    else:
+        lista_activa = [str(x).strip() for x in df_rec_saved["Tiker"].dropna().tolist() if str(x).strip()]
+
+    if st.session_state.get("rec_selected_tickers") != lista_activa:
+        st.session_state["rec_selected_tickers"] = lista_activa
+        st.rerun()
 
     st.session_state.setdefault("rec_rsi_30", False)
-    st.session_state.setdefault("rec_manual_tickers", list())
-
-    manual_df = _build_manual_rows(st.session_state.rec_manual_tickers)
-    base_df = pd.concat([xtb_df, manual_df], ignore_index=True) if not manual_df.empty else xtb_df.copy()
-
-    if base_df.empty and not st.session_state.rec_manual_tickers:
-        st.info("Nu există încă date XTB în portofoliu. Importă raportul XTB sau adaugă un tiker manual din butonul de selecție.")
 
     c_btn1, c_btn2, c_cnt = st.columns((1.3, 1.1, 2.6))
     with c_btn1:
@@ -84,42 +94,39 @@ def render_recomandat(hr):
             c_in, c_add = st.columns((3, 1.2))
             with c_in:
                 nou_tk = st.text_input(
-                    "Adaugă tiker nou:",
+                    "Adaugă tiker:",
                     key="rec_add_tk_in",
                     label_visibility="collapsed",
-                    placeholder="Adaugă tiker nou (ex: AAPL, NVDA)..."
+                    placeholder="Introdu tiker (ex: AAPL, NVDA, ARE)..."
                 )
             with c_add:
                 if st.button("➕ Adaugă", key="rec_btn_add_tk", use_container_width=True) and nou_tk.strip():
-                    existente = set(base_df["Tiker"].tolist()) if not base_df.empty else set()
-                    adaugate = False
+                    schimbat = False
                     for part in nou_tk.split(","):
                         if part.strip():
                             sym_res, _ = rezolva_tiker_si_isin(part.strip())
-                            if sym_res not in existente and sym_res not in st.session_state.rec_manual_tickers:
-                                st.session_state.rec_manual_tickers.append(sym_res)
-                                adaugate = True
-                    if adaugate:
+                            if sym_res not in lista_activa:
+                                lista_activa.append(sym_res)
+                                schimbat = True
+                    if schimbat and gh_save(FIS_REC, pd.DataFrame({"Tiker": lista_activa}), sha_rec):
+                        gh_get.clear()
+                        st.session_state["rec_selected_tickers"] = lista_activa
                         st.rerun()
 
-            if st.session_state.rec_manual_tickers:
-                if st.button("🗑️ Șterge tikerele adăugate manual", key="rec_clr_man", use_container_width=True):
-                    st.session_state.rec_manual_tickers = list()
-                    st.rerun()
-
-            toate_tk = base_df["Tiker"].tolist() if not base_df.empty else list()
-            sel_tk = st.multiselect(
-                "Active incluse în tabel:",
-                options=toate_tk,
-                default=toate_tk,
-                key="sim_ms_xtb_only",
-                placeholder="Alege activele..."
+            de_sters = st.multiselect(
+                "Elimină tikere:",
+                options=lista_activa,
+                default=list(),
+                key="rec_del_ms",
+                label_visibility="collapsed",
+                placeholder="Selectează tikerele pe care vrei să le scoți..."
             )
-
-    prev_sel = st.session_state.get("rec_selected_tickers")
-    if prev_sel != sel_tk:
-        st.session_state["rec_selected_tickers"] = sel_tk
-        st.rerun()
+            if st.button("🗑️ Elimină selectate", key="rec_btn_del", disabled=(len(de_sters) == 0), use_container_width=True):
+                lista_noua = [t for t in lista_activa if t not in set(de_sters)]
+                if gh_save(FIS_REC, pd.DataFrame({"Tiker": lista_noua}), sha_rec):
+                    gh_get.clear()
+                    st.session_state["rec_selected_tickers"] = lista_noua
+                    st.rerun()
 
     with c_btn2:
         st.button(
@@ -131,7 +138,13 @@ def render_recomandat(hr):
         )
 
     plan_set = _get_plan_tickers()
-    all_df = base_df[base_df["Tiker"].isin(sel_tk)].copy().reset_index(drop=True) if (not base_df.empty and sel_tk) else pd.DataFrame()
+
+    detinute_tk = [t for t in lista_activa if not xtb_map_df.empty and t in xtb_map_df.index]
+    nedetinute_tk = [t for t in lista_activa if xtb_map_df.empty or t not in xtb_map_df.index]
+
+    df_det = xtb_map_df.loc[detinute_tk].reset_index(drop=True) if detinute_tk else pd.DataFrame()
+    df_nedet = _build_manual_rows(nedetinute_tk)
+    all_df = pd.concat([df_det, df_nedet], ignore_index=True)
 
     if all_df.empty:
         with c_cnt:
@@ -142,7 +155,7 @@ def render_recomandat(hr):
                 f"</div>",
                 unsafe_allow_html=True
             )
-        st.warning("Selectează cel puțin un activ sau adaugă un tiker nou din butonul 🧪 Selectează Portofoliu.")
+        st.warning("Lista ta este goală. Folosește butonul 🧪 Selectează Portofoliu pentru a adăuga tikere.")
         return
 
     tot_pia = float(all_df["Valoare piață"].sum()) or 1.0
@@ -173,7 +186,7 @@ def render_recomandat(hr):
     cols_show = ["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 200 %", "Acțiune Recomandată", "Explicație Tehnică"]
     st.dataframe(stil_tabel(df_view[cols_show]), use_container_width=True, hide_index=True)
 
-    wl_syms = [yf_sym(w) for w in get_watchlist() if yf_sym(w) not in set(base_df["Tiker"])]
+    wl_syms = [yf_sym(w) for w in get_watchlist() if yf_sym(w) not in set(all_df["Tiker"])]
     if wl_syms:
         st.markdown("<div class='hud-title' style='margin:12px 0 4px 0;'>👁️ Oportunități din Lista Urmărește (Nedeținute încă)</div>", unsafe_allow_html=True)
         wl_live = preload_info_live(wl_syms)
