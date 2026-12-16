@@ -50,6 +50,12 @@ def render_recomandat(hr):
                 key=f"sim_ms_{mod_sim}",
                 placeholder="Alege activele din portofoliu..."
             )
+
+    prev_sel = st.session_state.get("rec_selected_tickers")
+    if prev_sel != sel_tk:
+        st.session_state["rec_selected_tickers"] = sel_tk
+        st.rerun()
+
     with c_btn2:
         st.button(
             "🟢 RSI ≤ 30",
