@@ -1,5 +1,5 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym, stil_tabel, clasifica_activ, parse_pct
+from utils import gh_get, cur_xtb, prep_kr, yf_sym, stil_tabel, clasifica_activ, parse_pct, get_watchlist, preload_info_live
 from xtb import tbl_xtb
 from kraken import tbl_kraken
 from ui_components import get_active_theme
@@ -34,7 +34,7 @@ def render_recomandat(hr):
     dx, dk = cur_xtb(raw_x), prep_kr(raw_k)
     tx, tk = tbl_xtb(dx), tbl_kraken(dk)
 
-    frames = list()
+    frames = []
     if not tx.empty:
         x_sub = tx[["Tiker", "Companie", "Sector", "Preț curent", "Mon.", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
         x_sub["Platformă"] = "XTB"
@@ -95,12 +95,13 @@ def render_recomandat(hr):
     cols_show = ["Platformă", "Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 200 %", "Acțiune Recomandată", "Explicație Tehnică"]
     st.dataframe(stil_tabel(df_view[cols_show]), use_container_width=True, hide_index=True)
 
-    wl_syms = [yf_sym(w) for w in st.session_state.get("watchlist", list()) if yf_sym(w) not in set(all_df["Tiker"])]
+    wl_syms = [yf_sym(w) for w in get_watchlist() if yf_sym(w) not in set(all_df["Tiker"])]
     if wl_syms:
-        st.markdown(f"<div class='hud-title' style='margin:12px 0 4px 0;'>👁️ Oportunități din Lista Urmărește (Nedeținute încă)</div>", unsafe_allow_html=True)
-        wl_rows = list()
+        st.markdown("<div class='hud-title' style='margin:12px 0 4px 0;'>👁️ Oportunități din Lista Urmărește (Nedeținute încă)</div>", unsafe_allow_html=True)
+        wl_live = preload_info_live(wl_syms)
+        wl_rows = []
         for sym in wl_syms:
-            dl = info_live(sym)
+            dl = wl_live.get(sym)
             if dl:
                 rsi_w = dl["rsi"]
                 sma_w = parse_pct(dl["sma"])
