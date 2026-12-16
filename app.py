@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd, streamlit as st, yfinance as yf
 
 from ui_components import apply_global_theme, render_settings_button
-from utils import num, get_xtb_curat, get_kraken_curat, get_portofoliu_combinat
+from utils import gh_get, num, get_xtb_curat, get_kraken_curat, get_portofoliu_combinat
 from xtb import tbl_xtb, tbl_div, render_xtb
 from kraken import tbl_kraken, tbl_kraken_dep, render_kraken
 from recomandat import render_recomandat
@@ -87,12 +87,17 @@ def header_live():
         ch = f"{box('Depozit','Kraken',dep_k,th['c1'])}{box('Retragere','Kraken',ret_k,th['c2'],'-' if ret_k>0 else '')}{box('Investit','Kraken',inv_k,'#38BDF8')}{box('EARN','Kraken',earn_k,'#facc15')}{box('Profit','Kraken',pk,col_pn(pk),sgn_pn(pk))}"
     elif st.session_state.get("b3"):
         base_df = get_portofoliu_combinat()
+        xtb_only = base_df[base_df["Platformă"] == "XTB"] if not base_df.empty else pd.DataFrame()
         sel_tk = st.session_state.get("rec_selected_tickers")
-        if sel_tk is None and not base_df.empty:
-            sel_tk = base_df["Tiker"].tolist()
-        sel_set = set(sel_tk or [])
+        if sel_tk is None:
+            df_rec_s, _ = gh_get("recomandat_sel.csv")
+            if not df_rec_s.empty and "Tiker" in df_rec_s.columns:
+                sel_tk = [str(x).strip() for x in df_rec_s["Tiker"].dropna().tolist() if str(x).strip()]
+            elif not xtb_only.empty:
+                sel_tk = xtb_only["Tiker"].tolist()
+        sel_set = set(sel_tk or list())
 
-        sub_df = base_df[base_df["Tiker"].isin(sel_set)] if not base_df.empty else pd.DataFrame()
+        sub_df = xtb_only[xtb_only["Tiker"].isin(sel_set)] if not xtb_only.empty else pd.DataFrame()
         inv_sel = float(sub_df["Valoare investită"].sum()) if not sub_df.empty else 0.0
         prof_sel = float(sub_df["Profit / Pierdere"].sum()) if not sub_df.empty else 0.0
 
@@ -128,7 +133,7 @@ for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b
 
 header_live()
 
-imp_lbl = "⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import" if st.session_state.imp else "📥 Importă Fișiere")
+imp_lbl = "⚠️ Eroare Import" if st.session_state.err else ("✖ Închide Import / Export" if st.session_state.imp else "📥 Import / Export")
 btns = [("Portofoliu XTB", "b1"), ("Kraken", "b2"), ("Recomandat XTB", "b3"), (imp_lbl, "imp")]
 
 nav_cols = st.columns((1, 1, 1, 1, 0.22))
