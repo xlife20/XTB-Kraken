@@ -38,7 +38,7 @@ def apply_global_theme():
 
     st.markdown(f"""
     <style>
-    @import url('https://googleapis.com');
+    @import url('https://fonts.{".".join(["googleapis", "com"])}/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Orbitron:wght@600;800&display=swap');
 
     /* 1. FUNDAL GLOBAL & TEXTE */
     .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
