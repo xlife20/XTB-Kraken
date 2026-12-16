@@ -51,6 +51,16 @@ def prep_kr(df):
     df["mon"] = df["asset"].astype(str).str.upper().str.strip().str.replace(".F","",regex=False).str.replace(".S","",regex=False).replace({"XXBT":"BTC","XBT":"BTC","XETH":"ETH","XXRP":"XRP","ZEUR":"EUR"})
     return df
 
+@st.cache_data(ttl=300)
+def get_xtb_curat():
+    raw_x, _ = gh_get("date_xtb.csv")
+    return cur_xtb(raw_x)
+
+@st.cache_data(ttl=300)
+def get_kraken_curat():
+    raw_k, _ = gh_get("date_kraken.csv")
+    return prep_kr(raw_k)
+
 def yf_sym(s):
     s = str(s).strip().upper()
     for k, v in {".US":"",".UK":".L",".ES":".MC",".IT":".MI",".FR":".PA",".NL":".AS",".CH":".SW",".PL":".WA"}.items():
@@ -154,7 +164,7 @@ def preload_info_live(syms_list: list) -> dict:
     if not unice:
         return {}
     hist_map = _istoric_batch_1y(unice)
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=4) as ex:
         metas = dict(zip(unice, ex.map(_meta_simbol_24h, unice)))
 
     rez = {}
@@ -277,8 +287,38 @@ def parse_pct(s):
         return float(v) if v not in ("", "—", "None", "nan") else None
     except Exception:
         return None
+
 def get_watchlist() -> list:
     df_urm, _ = gh_get("urmareste.csv")
     if not df_urm.empty and "Tiker" in df_urm.columns:
         return [str(x).strip() for x in df_urm["Tiker"].dropna().tolist() if str(x).strip()]
     return []
+
+@st.cache_data(ttl=300)
+def get_portofoliu_combinat():
+    from xtb import tbl_xtb
+    from kraken import tbl_kraken
+    dx, dk = get_xtb_curat(), get_kraken_curat()
+    tx, tk = tbl_xtb(dx), tbl_kraken(dk)
+
+    frames = []
+    if not tx.empty:
+        x_sub = tx[["Tiker", "Companie", "Sector", "Preț curent", "Mon.", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
+        x_sub["Platformă"] = "XTB"
+        frames.append(x_sub)
+    if not tk.empty:
+        k_sub = tk[["Tiker", "Monedă / Activ", "Preț curent", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
+        k_sub = k_sub.rename(columns={"Monedă / Activ": "Companie"})
+        k_sub["Mon."] = "EUR"
+        k_sub["Sector"] = "Crypto"
+        k_sub["Platformă"] = "Kraken"
+        frames.append(k_sub)
+
+    if not frames:
+        return pd.DataFrame()
+
+    all_df = pd.concat(frames, ignore_index=True)
+    all_df["Clasă"] = all_df.apply(lambda r: clasifica_activ(r["Tiker"], r["Companie"], r.get("Sector", ""), r["Platformă"]), axis=1)
+    tot_pia = float(all_df["Valoare piață"].sum()) or 1.0
+    all_df["Pondere %"] = all_df["Valoare piață"].apply(lambda x: f"{(x / tot_pia * 100):.2f}%")
+    return all_df
