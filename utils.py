@@ -277,4 +277,8 @@ def parse_pct(s):
         return float(v) if v not in ("", "—", "None", "nan") else None
     except Exception:
         return None
-
+def get_watchlist() -> list:
+    df_urm, _ = gh_get("urmareste.csv")
+    if not df_urm.empty and "Tiker" in df_urm.columns:
+        return [str(x).strip() for x in df_urm["Tiker"].dropna().tolist() if str(x).strip()]
+    return []
