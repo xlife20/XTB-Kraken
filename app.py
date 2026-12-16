@@ -76,9 +76,10 @@ def header_live():
     col_pn = lambda v: "#00FF66" if v >= 0 else "#FF5722"
     sgn_pn = lambda v: "+" if v > 0 else ""
 
-    def box(t, s, v, c=th["c3"], sg=""):
+    def box(t, s, v, c=th["c3"], sg="", pct=None):
         sub = f" <span style='color:#64748B'>({s})</span>" if s else ""
-        return f"<div class='hud-box' style='flex:1.15 1 0;min-width:0;padding:8px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{t}{sub}</div><div class='hud-val' style='color:{c} !important;font-size:15px;margin-top:3px;white-space:nowrap;'>{sg}{v:,.2f} €</div></div>"
+        pct_html = f"<div style='font-size:11px;font-weight:700;color:{c};margin-top:1px;'>{pct:+.2f}%</div>" if pct is not None else ""
+        return f"<div class='hud-box' style='flex:1.15 1 0;min-width:0;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{t}{sub}</div><div style='font-family:JetBrains Mono,monospace;font-weight:700;color:{c};font-size:14px;margin-top:2px;white-space:nowrap;'>{sg}{v:,.2f} €</div>{pct_html}</div>"
 
     if st.session_state.get("b1"):
         ch = f"{box('Depozit','XTB',dep_x,th['c1'])}{box('Retragere','XTB',ret_x,th['c2'],'-' if ret_x>0 else '')}{box('Investit','XTB',inv_x,'#38BDF8')}{box('Profit','XTB',px,col_pn(px),sgn_pn(px))}{box('Divident','Net XTB',div_x,col_pn(div_x),sgn_pn(div_x))}"
@@ -99,11 +100,14 @@ def header_live():
         div_sel = float(d_sum[d_sum["Tiker"].isin(sel_set)]["Net (€)"].sum()) if not d_sum.empty else 0.0
 
         castig_sel = prof_sel + div_sel
+        rand_prof = (prof_sel / inv_sel * 100) if inv_sel > 0 else 0.0
+        rand_castig = (castig_sel / inv_sel * 100) if inv_sel > 0 else 0.0
+
         ch = (
             f"{box('Investit', '', inv_sel, '#38BDF8')}"
-            f"{box('Profit', '', prof_sel, col_pn(prof_sel), sgn_pn(prof_sel))}"
+            f"{box('Profit', '', prof_sel, col_pn(prof_sel), sgn_pn(prof_sel), rand_prof)}"
             f"{box('Divident', '', div_sel, col_pn(div_sel), sgn_pn(div_sel))}"
-            f"{box('Câștig', '', castig_sel, col_pn(castig_sel), sgn_pn(castig_sel))}"
+            f"{box('Câștig', '', castig_sel, col_pn(castig_sel), sgn_pn(castig_sel), rand_castig)}"
         )
     else:
         ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,col_pn(px+pk),sgn_pn(px+pk))}"
