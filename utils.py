@@ -67,7 +67,7 @@ def yf_sym(s):
         if s.endswith(k): return s[:-len(k)] + v
     return s
 
-def calc_tehnic_baza(close: pd.Series) -> dict:
+def calc_tehnic_baza(close: pd.Series, high: pd.Series = None, low: pd.Series = None) -> dict:
     p = float(close.iloc[-1])
     sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else p
     sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
@@ -79,11 +79,28 @@ def calc_tehnic_baza(close: pd.Series) -> dict:
     ema26 = close.ewm(span=26, adjust=False).mean()
     macd = ema12 - ema26
     macd_sig = macd.ewm(span=9, adjust=False).mean()
+    m_val, m_s = float(macd.iloc[-1]), float(macd_sig.iloc[-1])
+
+    sma50_pct = f"{((p - sma50) / sma50 * 100):+.2f}%" if len(close) >= 50 and sma50 > 0 else "—"
     sma_pct = f"{((p - sma200) / sma200 * 100):+.2f}%" if len(close) >= 200 and sma200 > 0 else ""
+
+    h_ser = high if (high is not None and not high.empty) else close
+    l_ser = low if (low is not None and not low.empty) else close
+    prev_c = close.shift(1)
+    tr = pd.concat([(h_ser - l_ser), (h_ser - prev_c).abs(), (l_ser - prev_c).abs()], axis=1).max(axis=1)
+    atr_val = float(tr.rolling(14).mean().iloc[-1]) if len(close) >= 15 else float(tr.mean())
+    atr_pct = f"{(atr_val / p * 100):.2f}%" if p > 0 and pd.notna(atr_val) else "—"
+
+    lo_52 = float(l_ser.min())
+    hi_52 = float(h_ser.max())
+    pos_52 = f"{((p - lo_52) / (hi_52 - lo_52) * 100):.0f}%" if hi_52 > lo_52 else "50%"
+
     return {
         "p": p, "sma50": sma50, "sma200": sma200, "ema200": ema200,
-        "rsi": rsi, "sma_pct": sma_pct,
-        "macd": float(macd.iloc[-1]), "macd_sig": float(macd_sig.iloc[-1])
+        "rsi": rsi, "sma50_pct": sma50_pct, "sma_pct": sma_pct,
+        "macd": m_val, "macd_sig": m_s,
+        "macd_txt": "🟢 Pozitiv" if m_val > m_s else "🔴 Negativ",
+        "atr_pct": atr_pct, "pos_52": pos_52
     }
 
 @st.cache_data(ttl=300)
@@ -145,16 +162,16 @@ def _istoric_batch_1y(syms_tuple: tuple) -> dict:
         if len(syms) == 1:
             s = syms[0]
             if "Close" in data.columns:
-                ser = data["Close"].dropna()
-                if not ser.empty:
-                    out[s] = ser
+                df_c = data[["Close", "High", "Low"]].dropna()
+                if not df_c.empty:
+                    out[s] = df_c
         else:
             lvl0 = set(data.columns.get_level_values(0))
             for s in syms:
-                if s in lvl0:
-                    ser = data[s]["Close"].dropna()
-                    if not ser.empty:
-                        out[s] = ser
+                if s in lvl0 and "Close" in data[s].columns:
+                    df_c = data[s][["Close", "High", "Low"]].dropna()
+                    if not df_c.empty:
+                        out[s] = df_c
     except Exception:
         pass
     return out
@@ -169,9 +186,10 @@ def preload_info_live(syms_list: list) -> dict:
 
     rez = {}
     for sym in unice:
-        cl = hist_map.get(sym)
-        if cl is None or cl.empty:
+        df_c = hist_map.get(sym)
+        if df_c is None or df_c.empty:
             continue
+        cl, hi, lo = df_c["Close"], df_c["High"], df_c["Low"]
         p = float(cl.iloc[-1])
         meta = metas.get(sym, {"nume": sym, "sec": "Acțiuni", "mon": "", "div": 0.0})
         if sym.upper() in USD_UK_SET:
@@ -180,16 +198,20 @@ def preload_info_live(syms_list: list) -> dict:
             m = meta["mon"] or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD"))
             if m == "GBp" or (sym.endswith(".L") and p > 100):
                 p /= 100.0
-                cl = cl / 100.0
+                cl, hi, lo = cl / 100.0, hi / 100.0, lo / 100.0
                 m = "GBP"
-        teh = calc_tehnic_baza(cl)
+        teh = calc_tehnic_baza(cl, hi, lo)
         rez[sym] = {
             "nume": meta["nume"],
             "sec": meta["sec"],
             "mon": m.upper(),
             "p": p,
             "rsi": teh["rsi"] if len(cl) >= 15 else None,
+            "sma50": teh["sma50_pct"],
             "sma": teh["sma_pct"],
+            "macd_txt": teh["macd_txt"],
+            "atr_pct": teh["atr_pct"],
+            "pos_52": teh["pos_52"],
             "div": meta["div"],
         }
     return rez
@@ -202,8 +224,9 @@ def info_live(sym):
             return res_batch[sym]
 
         tk = yf.Ticker(sym)
-        cl = tk.history(period="1y")["Close"].dropna()
-        if cl.empty: return None
+        hist = tk.history(period="1y")[["Close", "High", "Low"]].dropna()
+        if hist.empty: return None
+        cl, hi, lo = hist["Close"], hist["High"], hist["Low"]
         p = float(getattr(tk.fast_info, "last_price", None) or cl.iloc[-1])
         cl_l = pd.concat([cl.iloc[:-1], pd.Series([p], index=[cl.index[-1]])])
         meta = _meta_simbol_24h(sym)
@@ -212,15 +235,19 @@ def info_live(sym):
         else:
             m = meta["mon"] or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD"))
             if m == "GBp" or (sym.endswith(".L") and p > 100):
-                p /= 100.0; cl_l /= 100.0; m = "GBP"
-        teh = calc_tehnic_baza(cl_l)
+                p /= 100.0; cl_l /= 100.0; hi /= 100.0; lo /= 100.0; m = "GBP"
+        teh = calc_tehnic_baza(cl_l, hi, lo)
         return {
             "nume": meta["nume"],
             "sec": meta["sec"],
             "mon": m.upper(),
             "p": p,
             "rsi": teh["rsi"] if len(cl_l) >= 15 else None,
+            "sma50": teh["sma50_pct"],
             "sma": teh["sma_pct"],
+            "macd_txt": teh["macd_txt"],
+            "atr_pct": teh["atr_pct"],
+            "pos_52": teh["pos_52"],
             "div": meta["div"],
         }
     except Exception:
@@ -239,13 +266,21 @@ def stil_tabel(df):
             color = th["txt"]
             weight = "400"
             if pd.notna(val) and str(val).strip() not in ("", "—", "None", "nan"):
-                try: v_num = float(str(val).replace("%", "").replace("+", "").replace(",", ".").strip())
+                s_val = str(val).strip()
+                try: v_num = float(s_val.replace("%", "").replace("+", "").replace(",", ".").strip())
                 except Exception: v_num = None
                 if "RSI" in nume and v_num is not None:
                     if v_num <= 30: color, weight = th["c3"], "700"
                     elif v_num >= 70: color, weight = th["c2"], "700"
-                elif "SMA" in nume and v_num is not None and v_num < 0:
-                    color, weight = th["c2"], "700"
+                elif "SMA" in nume and v_num is not None:
+                    if v_num < 0: color, weight = th["c2"], "700"
+                    elif v_num > 0: color, weight = th["c3"], "700"
+                elif nume == "MACD":
+                    if "Pozitiv" in s_val: color, weight = th["c3"], "700"
+                    elif "Negativ" in s_val: color, weight = th["c2"], "700"
+                elif nume == "Poziție 52S %" and v_num is not None:
+                    if v_num <= 20: color, weight = th["c3"], "700"
+                    elif v_num >= 85: color, weight = th["c2"], "700"
                 elif nume in ("Profit / Pierdere", "Rand. %", "Potențial %", "Brut (€)", "Impozit (€)", "Net (€)") and v_num is not None:
                     if v_num < 0: color, weight = th["c2"], "700"
                     elif v_num > 0: color, weight = th["c3"], "700"
@@ -292,7 +327,7 @@ def get_watchlist() -> list:
     df_urm, _ = gh_get("urmareste.csv")
     if not df_urm.empty and "Tiker" in df_urm.columns:
         return [str(x).strip() for x in df_urm["Tiker"].dropna().tolist() if str(x).strip()]
-    return []
+    return list()
 
 @st.cache_data(ttl=300)
 def get_portofoliu_combinat():
@@ -301,7 +336,7 @@ def get_portofoliu_combinat():
     dx, dk = get_xtb_curat(), get_kraken_curat()
     tx, tk = tbl_xtb(dx), tbl_kraken(dk)
 
-    frames = []
+    frames = list()
     if not tx.empty:
         x_sub = tx[["Tiker", "Companie", "Sector", "Preț curent", "Mon.", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
         x_sub["Platformă"] = "XTB"
