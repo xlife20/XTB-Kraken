@@ -226,35 +226,90 @@ def render_recomandat(hr):
 
     df_view = df_view.sort_values(["_ord", "Valoare piață"], ascending=[True, False]).reset_index(drop=True)
     cols_show = ["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 50 %", "vs SMA 200 %", "MACD", "ATR %", "Poziție 52S %", "Acțiune Recomandată"]
-    col_info = {
-        "Clasă": st.column_config.TextColumn("Clasă", help="Categoria activului: Acțiuni, ETF-uri, Mărfuri / ETC sau Crypto."),
-        "Tiker": st.column_config.TextColumn("Tiker", help="Simbolul bursier unic al activului (ex: AAPL, SXR8.DE)."),
-        "Companie": st.column_config.TextColumn("Companie", help="Denumirea completă a companiei sau a fondului. Cele cu 🆕 sunt adăugate manual în simulare."),
-        "Preț curent": st.column_config.NumberColumn("Preț curent", help="Ultimul preț de tranzacționare preluat live de pe bursă."),
-        "Mon.": st.column_config.TextColumn("Mon.", help="Moneda în care este cotat activul la bursă (USD, EUR, GBP)."),
-        "Valoare piață": st.column_config.NumberColumn("Valoare piață", help="Valoarea actuală în EUR a poziției tale (0.00 € pentru tikerele nedeținute adăugate manual)."),
-        "Rand. %": st.column_config.TextColumn("Rand. %", help="Profitul sau pierderea procentuală a poziției tale față de suma investită."),
-        "Pond. Total %": st.column_config.TextColumn("Pond. Total %", help="Procentul pe care îl ocupă acest activ din valoarea totală a pozițiilor selectate în tabel."),
-        "RSI (14)": st.column_config.NumberColumn("RSI (14)", help="Indicele de forță relativă pe 14 zile (0–100). Sub 30 = supravândut (preț mic); Peste 70 = supracumpărat (scump)."),
-        "vs SMA 50 %": st.column_config.TextColumn("vs SMA 50 %", help="Distanța procentuală față de media ultimelor 50 de zile (trendul pe termen scurt/mediu)."),
-        "vs SMA 200 %": st.column_config.TextColumn("vs SMA 200 %", help="Distanța procentuală față de media ultimelor 200 de zile (trendul pe termen lung / 1 an)."),
-        "MACD": st.column_config.TextColumn("MACD", help="Impulsul trendului: Pozitiv = cumpărătorii preiau controlul; Negativ = prețul încă are presiune de scădere."),
-        "ATR %": st.column_config.TextColumn("ATR %", help="Volatilitatea medie zilnică a prețului (cât % oscilează în medie activul într-o zi)."),
-        "Poziție 52S %": st.column_config.TextColumn("Poziție 52S %", help="Unde se află prețul între minimul (0%) și maximul (100%) ultimului an (52 de săptămâni)."),
-        "Acțiune Recomandată": st.column_config.TextColumn("Acțiune Recomandată", help="Semnalul tehnic rezultat. Pune cursorul pe orice rând din această coloană pentru a citi explicația detaliată."),
+    col_help = {
+        "Clasă": "Categoria activului: Acțiuni, ETF-uri, Mărfuri / ETC sau Crypto.",
+        "Tiker": "Simbolul bursier unic al activului (ex: AAPL, SXR8.DE).",
+        "Companie": "Denumirea completă a companiei sau a fondului. Cele cu 🆕 sunt adăugate manual în simulare.",
+        "Preț curent": "Ultimul preț de tranzacționare preluat live de pe bursă.",
+        "Mon.": "Moneda în care este cotat activul la bursă (USD, EUR, GBP).",
+        "Valoare piață": "Valoarea actuală în EUR a poziției tale (0.00 € pentru tikerele nedeținute adăugate manual).",
+        "Rand. %": "Profitul sau pierderea procentuală a poziției tale față de suma investită.",
+        "Pond. Total %": "Procentul pe care îl ocupă acest activ din valoarea totală a pozițiilor selectate în tabel.",
+        "RSI (14)": "Indicele de forță relativă pe 14 zile (0–100). Sub 30 = supravândut (preț mic); Peste 70 = supracumpărat (scump).",
+        "vs SMA 50 %": "Distanța procentuală față de media ultimelor 50 de zile (trendul pe termen scurt/mediu).",
+        "vs SMA 200 %": "Distanța procentuală față de media ultimelor 200 de zile (trendul pe termen lung / 1 an).",
+        "MACD": "Impulsul trendului: Pozitiv = cumpărătorii preiau controlul; Negativ = prețul încă are presiune de scădere.",
+        "ATR %": "Volatilitatea medie zilnică a prețului (cât % oscilează în medie activul într-o zi).",
+        "Poziție 52S %": "Unde se află prețul între minimul (0%) și maximul (100%) ultimului an (52 de săptămâni).",
+        "Acțiune Recomandată": "Semnalul tehnic rezultat. Pune cursorul pe orice rând din această coloană pentru a citi explicația detaliată.",
     }
 
-    sel_ev = st.dataframe(
-        stil_tabel(df_view[cols_show]),
-        column_config=col_info,
-        use_container_width=True,
-        hide_index=True,
-        on_select="rerun",
-        selection_mode="single-row",
-        key="tbl_rec_df"
-    )
+    st.markdown(f"""
+    <style>
+    .rec-wrap {{ max-height: 460px; overflow-y: auto; overflow-x: auto; border: 1px solid {th['c1']}44; border-radius: 8px; background: {th['surf']}; }}
+    .rec-tbl {{ width: 100%; border-collapse: collapse; font-size: 12.5px; color: {th['txt']}; }}
+    .rec-tbl thead th {{ position: sticky; top: 0; z-index: 5; background: {th['surf2']}; color: #94a3b8; font-weight: 700; text-align: left; padding: 9px 10px; border-bottom: 1px solid {th['c1']}55; white-space: nowrap; }}
+    .rec-tbl tbody tr:nth-child(odd) {{ background: {th['surf']}; }}
+    .rec-tbl tbody tr:nth-child(even) {{ background: {th['surf2']}; }}
+    .rec-tbl tbody tr:hover {{ background: {th['c1']}18; }}
+    .rec-tbl td {{ padding: 7px 10px; border-bottom: 1px solid #1e293b; white-space: nowrap; }}
+    .rec-tip {{ position: relative; cursor: help; border-bottom: 1px dotted #64748b; }}
+    .rec-tip:hover::after {{
+        content: attr(data-tip);
+        position: fixed; left: 50%; top: 155px; transform: translateX(-50%);
+        background: #0f172a; color: #f8fafc; border: 1px solid {th['c1']};
+        padding: 7px 14px; border-radius: 6px; font-size: 12px; font-weight: 500;
+        white-space: normal; max-width: 680px; z-index: 9999; box-shadow: 0 6px 20px rgba(0,0,0,0.65);
+        pointer-events: none;
+    }}
+    </style>
+    """, unsafe_allow_html=True)
 
-    sel_rows = sel_ev.get("selection", {}).get("rows", []) if isinstance(sel_ev, dict) else getattr(getattr(sel_ev, "selection", None), "rows", [])
-    if sel_rows:
-        r_sel = df_view.iloc[sel_rows[0]]
-        st.info(f"**{r_sel['Tiker']} ({r_sel['Companie']})** — **{r_sel['Acțiune Recomandată']}**: {r_sel['Explicație Tehnică']}")
+    ths = ""
+    for c in cols_show:
+        tip_h = col_help.get(c, "").replace('"', "&quot;")
+        ths += f"<th><span class='rec-tip' data-tip=\"{tip_h}\">{c}</span></th>"
+
+    trs = []
+    for _, r in df_view.iterrows():
+        tds = []
+        for c in cols_show:
+            val = r[c]
+            s_val = "—" if pd.isna(val) or str(val).strip() in ("", "None", "nan") else str(val).strip()
+            try:
+                v_num = float(s_val.replace("%", "").replace("+", "").replace(",", ".").strip())
+            except Exception:
+                v_num = None
+
+            clr, fw = th["txt"], "400"
+            if c == "RSI (14)" and v_num is not None:
+                s_val = f"{v_num:.1f}"
+                if v_num <= 30: clr, fw = th["c3"], "700"
+                elif v_num >= 70: clr, fw = th["c2"], "700"
+            elif c == "Preț curent" and v_num is not None:
+                s_val = f"{v_num:.4f}" if v_num < 5 else f"{v_num:.2f}"
+            elif c == "Valoare piață" and v_num is not None:
+                s_val = f"{v_num:.2f}"
+            elif "SMA" in c and v_num is not None:
+                if v_num < 0: clr, fw = th["c2"], "700"
+                elif v_num > 0: clr, fw = th["c3"], "700"
+            elif c == "MACD":
+                if "Pozitiv" in s_val: clr, fw = th["c3"], "700"
+                elif "Negativ" in s_val: clr, fw = th["c2"], "700"
+            elif c == "Poziție 52S %" and v_num is not None:
+                if v_num <= 20: clr, fw = th["c3"], "700"
+                elif v_num >= 85: clr, fw = th["c2"], "700"
+            elif c == "Rand. %" and v_num is not None:
+                if v_num < 0: clr, fw = th["c2"], "700"
+                elif v_num > 0: clr, fw = th["c3"], "700"
+
+            if c == "Acțiune Recomandată":
+                tip_txt = str(r["Explicație Tehnică"]).replace('"', "&quot;")
+                cell_html = f"<span class='rec-tip' data-tip=\"{tip_txt}\">{s_val}</span>"
+            else:
+                cell_html = s_val
+
+            tds.append(f"<td style='color:{clr};font-weight:{fw};'>{cell_html}</td>")
+        trs.append(f"<tr>{''.join(tds)}</tr>")
+
+    st.markdown(f"<div class='rec-wrap'><table class='rec-tbl'><thead><tr>{ths}</tr></thead><tbody>{''.join(trs)}</tbody></table></div>", unsafe_allow_html=True)
