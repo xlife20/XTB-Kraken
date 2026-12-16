@@ -1,6 +1,7 @@
 import io, zipfile
+from datetime import datetime
 import pandas as pd, streamlit as st
-from utils import gh_get, gh_save, amp, cur_xtb
+from utils import gh_get, gh_save, amp, cur_xtb, get_xtb_curat, get_kraken_curat, get_portofoliu_combinat
 
 def _extrage_free_funds(ex, nm):
     if "eur" not in nm.lower():
@@ -77,7 +78,6 @@ def importa(fisiere):
             if not dfv.empty:
                 dc = cur_xtb(dfv) if fis == "date_xtb.csv" else dfv
                 if et == "XTB Open":
-                    # Inlocuieste complet pozitiile deschise vechi pentru acest cont
                     dc_rest = dc[~((dc["_tip_raport"] == "XTB Open") & (dc["_cont"] == cnt))]
                     comb = pd.concat([dc_rest, dfn], ignore_index=True)
                     ad = len(dfn)
@@ -107,12 +107,44 @@ def importa(fisiere):
     st.session_state.pop("t0", None)
     return ok_all, msgs
 
+def _get_tabel_pagina_curenta():
+    from xtb import tbl_xtb
+    from kraken import tbl_kraken
+    if st.session_state.get("b1"):
+        return tbl_xtb(get_xtb_curat()), "Portofoliu_XTB"
+    if st.session_state.get("b2"):
+        return tbl_kraken(get_kraken_curat()), "Portofoliu_Kraken"
+    if st.session_state.get("b3"):
+        df_rec = st.session_state.get("export_rec_df")
+        if df_rec is not None and not df_rec.empty:
+            return df_rec, "Recomandat_XTB"
+        comb = get_portofoliu_combinat()
+        return (comb[comb["Platformă"] == "XTB"] if not comb.empty else pd.DataFrame()), "Recomandat_XTB"
+    return get_portofoliu_combinat(), "Portofoliu_Total_Acasa"
+
 def render_import():
     if st.session_state.imp:
-        up = st.file_uploader("Fișiere XTB / Kraken:", type=("zip", "xlsx", "xls", "csv", "xml"), accept_multiple_files=True)
-        if up and st.button(f"🚀 Salvează pe GitHub ({len(up)})", use_container_width=True):
-            ok, ms = importa(up)
-            st.session_state.msg = ms
-            st.session_state.err = not ok
-            st.session_state.imp = not ok
-            st.rerun()
+        c_imp, c_exp = st.columns((1.5, 1))
+        with c_imp:
+            up = st.file_uploader("📥 Importă Fișiere XTB / Kraken:", type=("zip", "xlsx", "xls", "csv", "xml"), accept_multiple_files=True)
+            if up and st.button(f"🚀 Salvează pe GitHub ({len(up)})", use_container_width=True):
+                ok, ms = importa(up)
+                st.session_state.msg = ms
+                st.session_state.err = not ok
+                st.session_state.imp = not ok
+                st.rerun()
+        with c_exp:
+            df_exp, nume_pag = _get_tabel_pagina_curenta()
+            st.markdown(f"<div style='font-size:12px;color:#94a3b8;margin-bottom:8px;'>📤 <b>Export Tabel Activ:</b> <span style='color:#38BDF8;'>{nume_pag.replace('_', ' ')}</span></div>", unsafe_allow_html=True)
+            if df_exp is not None and not df_exp.empty:
+                csv_bytes = df_exp.to_csv(index=False, sep=";").encode("utf-8-sig")
+                data_az = datetime.now().strftime("%Y-%m-%d")
+                st.download_button(
+                    label=f"⬇️ Descarcă CSV ({len(df_exp)} rânduri)",
+                    data=csv_bytes,
+                    file_name=f"{nume_pag}_{data_az}.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
+            else:
+                st.info("Nu există date în tabelul paginii curente pentru export.")
