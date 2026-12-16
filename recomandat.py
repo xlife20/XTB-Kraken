@@ -244,9 +244,17 @@ def render_recomandat(hr):
         "Acțiune Recomandată": st.column_config.TextColumn("Acțiune Recomandată", help="Semnalul tehnic rezultat. Pune cursorul pe orice rând din această coloană pentru a citi explicația detaliată."),
     }
 
-    styler = stil_tabel(df_view[cols_show])
-    ttips = pd.DataFrame("", index=df_view.index, columns=cols_show)
-    ttips["Acțiune Recomandată"] = df_view["Explicație Tehnică"].values
-    styler = styler.set_tooltips(ttips)
+    sel_ev = st.dataframe(
+        stil_tabel(df_view[cols_show]),
+        column_config=col_info,
+        use_container_width=True,
+        hide_index=True,
+        on_select="rerun",
+        selection_mode="single-row",
+        key="tbl_rec_df"
+    )
 
-    st.dataframe(styler, column_config=col_info, use_container_width=True, hide_index=True)
+    sel_rows = sel_ev.get("selection", {}).get("rows", []) if isinstance(sel_ev, dict) else getattr(getattr(sel_ev, "selection", None), "rows", [])
+    if sel_rows:
+        r_sel = df_view.iloc[sel_rows[0]]
+        st.info(f"**{r_sel['Tiker']} ({r_sel['Companie']})** — **{r_sel['Acțiune Recomandată']}**: {r_sel['Explicație Tehnică']}")
