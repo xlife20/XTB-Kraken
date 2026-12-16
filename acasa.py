@@ -1,5 +1,5 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, prep_kr, info_live, yf_sym, stil_tabel, clasifica_activ
+from utils import gh_get, cur_xtb, prep_kr, yf_sym, stil_tabel, clasifica_activ, get_watchlist, preload_info_live
 from xtb import tbl_xtb, tbl_div
 from kraken import tbl_kraken
 from ui_components import get_active_theme
@@ -22,7 +22,7 @@ def render_acasa(hr):
     dx, dk = cur_xtb(raw_x), prep_kr(raw_k)
     tx, tk = tbl_xtb(dx), tbl_kraken(dk)
 
-    frames = list()
+    frames = []
     if not tx.empty:
         x_sub = tx[["Tiker", "Companie", "Sector", "Preț curent", "Mon.", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
         x_sub["Platformă"] = "XTB"
@@ -55,16 +55,17 @@ def render_acasa(hr):
     div_est_an = float(tx["Divid. / an (Est.)"].sum()) if (not tx.empty and "Divid. / an (Est.)" in tx.columns) else 0.0
     earn_kr = float((tk["Recomp. Earn"] * tk["Preț curent"]).sum()) if not tk.empty else 0.0
 
-    alerte = list()
+    alerte = []
     for _, r in all_df.iterrows():
         rsi = r["RSI (14)"]
         if pd.notna(rsi) and (rsi <= 30 or rsi >= 70):
             semnal = "🟢 Supravândut (RSI ≤ 30)" if rsi <= 30 else "🔴 Supracumpărat (RSI ≥ 70)"
             alerte.append({"Tiker": r["Tiker"], "Sursă": r["Platformă"], "Preț curent": f"{r['Preț curent']} {r['Mon.']}", "RSI (14)": round(float(rsi), 1), "vs SMA 200": r["vs SMA 200 %"] or "—", "Semnal": semnal})
-    for w in st.session_state.get("watchlist", list()):
-        yfs = yf_sym(w)
-        if yfs not in set(all_df["Tiker"]):
-            dl = info_live(yfs)
+
+    wl_syms = [yf_sym(w) for w in get_watchlist() if yf_sym(w) not in set(all_df["Tiker"])]
+    if wl_syms:
+        wl_live = preload_info_live(wl_syms)
+        for yfs, dl in wl_live.items():
             if dl and dl["rsi"] is not None and (dl["rsi"] <= 30 or dl["rsi"] >= 70):
                 semnal = "🟢 Supravândut (RSI ≤ 30)" if dl["rsi"] <= 30 else "🔴 Supracumpărat (RSI ≥ 70)"
                 p_fmt = round(dl["p"], 4 if dl["p"] < 5 else 2)
@@ -83,12 +84,12 @@ def render_acasa(hr):
 
     c_top, c_al = st.columns([1.35, 1])
     with c_top:
-        st.markdown(f"<div class='hud-title' style='margin:4px 0;'>🏆 Top 5 Poziții din Portofoliu (XTB + Kraken)</div>", unsafe_allow_html=True)
+        st.markdown("<div class='hud-title' style='margin:4px 0;'>🏆 Top 5 Poziții din Portofoliu (XTB + Kraken)</div>", unsafe_allow_html=True)
         top5 = all_df.sort_values("Valoare piață", ascending=False).head(5)[["Tiker", "Companie", "Platformă", "Valoare piață", "Profit / Pierdere", "Rand. %", "Pondere %"]].reset_index(drop=True)
         st.dataframe(stil_tabel(top5), use_container_width=True, hide_index=True)
 
     with c_al:
-        st.markdown(f"<div class='hud-title' style='margin:4px 0;'>🔔 Alerte Tehnice Automate (RSI)</div>", unsafe_allow_html=True)
+        st.markdown("<div class='hud-title' style='margin:4px 0;'>🔔 Alerte Tehnice Automate (RSI)</div>", unsafe_allow_html=True)
         if alerte:
             st.dataframe(stil_tabel(pd.DataFrame(alerte)), use_container_width=True, hide_index=True)
         else:
