@@ -1,5 +1,5 @@
 import pandas as pd, streamlit as st
-from utils import gh_get, cur_xtb, prep_kr, yf_sym, stil_tabel, clasifica_activ, get_watchlist, preload_info_live
+from utils import yf_sym, stil_tabel, get_watchlist, preload_info_live, get_xtb_curat, get_kraken_curat, get_portofoliu_combinat
 from xtb import tbl_xtb, tbl_div
 from kraken import tbl_kraken
 from ui_components import get_active_theme
@@ -17,32 +17,14 @@ def _bar_html(titlu, items, culori):
 def render_acasa(hr):
     th = get_active_theme()
     st.markdown(hr, unsafe_allow_html=True)
-    raw_x, _ = gh_get("date_xtb.csv")
-    raw_k, _ = gh_get("date_kraken.csv")
-    dx, dk = cur_xtb(raw_x), prep_kr(raw_k)
-    tx, tk = tbl_xtb(dx), tbl_kraken(dk)
+    all_df = get_portofoliu_combinat()
 
-    frames = []
-    if not tx.empty:
-        x_sub = tx[["Tiker", "Companie", "Sector", "Preț curent", "Mon.", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
-        x_sub["Platformă"] = "XTB"
-        frames.append(x_sub)
-    if not tk.empty:
-        k_sub = tk[["Tiker", "Monedă / Activ", "Preț curent", "Valoare investită", "Valoare piață", "Profit / Pierdere", "Rand. %", "RSI (14)", "vs SMA 200 %"]].copy()
-        k_sub = k_sub.rename(columns={"Monedă / Activ": "Companie"})
-        k_sub["Mon."] = "EUR"
-        k_sub["Sector"] = "Crypto"
-        k_sub["Platformă"] = "Kraken"
-        frames.append(k_sub)
-
-    if not frames:
+    if all_df.empty:
         st.info("Nu există încă date în portofoliu. Folosește butonul **📥 Importă Fișiere** pentru a încărca rapoartele XTB sau Kraken.")
         return
 
-    all_df = pd.concat(frames, ignore_index=True)
-    all_df["Clasă"] = all_df.apply(lambda r: clasifica_activ(r["Tiker"], r["Companie"], r.get("Sector", ""), r["Platformă"]), axis=1)
-    tot_pia = float(all_df["Valoare piață"].sum()) or 1.0
-    all_df["Pondere %"] = all_df["Valoare piață"].apply(lambda x: f"{(x / tot_pia * 100):.2f}%")
+    dx, dk = get_xtb_curat(), get_kraken_curat()
+    tx, tk = tbl_xtb(dx), tbl_kraken(dk)
 
     val_xtb = float(all_df[all_df["Platformă"] == "XTB"]["Valoare piață"].sum())
     val_kr = float(all_df[all_df["Platformă"] == "Kraken"]["Valoare piață"].sum())
@@ -55,7 +37,7 @@ def render_acasa(hr):
     div_est_an = float(tx["Divid. / an (Est.)"].sum()) if (not tx.empty and "Divid. / an (Est.)" in tx.columns) else 0.0
     earn_kr = float((tk["Recomp. Earn"] * tk["Preț curent"]).sum()) if not tk.empty else 0.0
 
-    alerte = []
+    alerte = list()
     for _, r in all_df.iterrows():
         rsi = r["RSI (14)"]
         if pd.notna(rsi) and (rsi <= 30 or rsi >= 70):
@@ -82,7 +64,7 @@ def render_acasa(hr):
     """
     st.markdown(f"<div style='display:grid;grid-template-columns:1fr 1fr;gap:10px;'>{b1}{b2}</div>{pasiv_html}", unsafe_allow_html=True)
 
-    c_top, c_al = st.columns([1.35, 1])
+    c_top, c_al = st.columns((1.35, 1))
     with c_top:
         st.markdown("<div class='hud-title' style='margin:4px 0;'>🏆 Top 5 Poziții din Portofoliu (XTB + Kraken)</div>", unsafe_allow_html=True)
         top5 = all_df.sort_values("Valoare piață", ascending=False).head(5)[["Tiker", "Companie", "Platformă", "Valoare piață", "Profit / Pierdere", "Rand. %", "Pondere %"]].reset_index(drop=True)
