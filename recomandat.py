@@ -1,5 +1,6 @@
 import pandas as pd, streamlit as st
-from utils import yf_sym, stil_tabel, parse_pct, get_watchlist, preload_info_live, get_portofoliu_combinat
+from utils import yf_sym, stil_tabel, parse_pct, get_watchlist, preload_info_live, get_portofoliu_combinat, get_xtb_curat
+from xtb import open_xtb
 from ui_components import get_active_theme
 
 def _analiza_pozitie(row):
@@ -20,6 +21,17 @@ def _analiza_pozitie(row):
     if sma is not None and sma > 0 and (rsi is None or 40 <= rsi <= 65):
         return "🔵 Păstrează (Trend Sus)", f"Trend pozitiv (+{sma:.1f}% peste SMA 200) și RSI echilibrat", th["c1"], "3. Trend Pozitiv"
     return "⚪ Păstrează / Monitorizează", "Fără semnal extrem — menține poziția actuală", "#94a3b8", "4. Neutru"
+
+def _get_plan_tickers():
+    dx = get_xtb_curat()
+    op = open_xtb(dx)
+    if op.empty:
+        return set()
+    c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
+    c_pr = "Product" if "Product" in op.columns else next((c for c in op.columns if "comment" in str(c).lower() or "plan" in str(c).lower()), None)
+    if not c_pr:
+        return set()
+    return {yf_sym(str(r[c_tk]).strip()) for _, r in op.iterrows() if "plan" in str(r.get(c_pr, "")).lower()}
 
 def render_recomandat(hr):
     th = get_active_theme()
@@ -64,10 +76,18 @@ def render_recomandat(hr):
             on_click=lambda: st.session_state.update(rec_rsi_30=not st.session_state.rec_rsi_30)
         )
 
+    plan_set = _get_plan_tickers()
     all_df = base_df[base_df["Tiker"].isin(sel_tk)].copy().reset_index(drop=True) if sel_tk else base_df.iloc[0:0].copy()
+
     if all_df.empty:
         with c_cnt:
-            st.markdown(f"<div style='padding-top:8px;font-size:13px;color:{th['c2']};font-weight:600;'>📊 0 / {len(base_df)} tikere selectate</div>", unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='font-size:12px;line-height:1.35;color:{th['c1']};font-weight:600;'>"
+                f"<div>📈 Acțiuni: <span style='color:#FFFFFF;'>0</span></div>"
+                f"<div>📅 Plan Investiții: <span style='color:#FFFFFF;'>0</span></div>"
+                f"</div>",
+                unsafe_allow_html=True
+            )
         st.warning("Selectează cel puțin un activ din butonul 🧪 Selectează Portofoliu.")
         return
 
@@ -83,11 +103,14 @@ def render_recomandat(hr):
     if st.session_state.rec_rsi_30:
         df_view = df_view[pd.to_numeric(df_view["RSI (14)"], errors="coerce") <= 30.0]
 
+    nr_plan = int(df_view["Tiker"].isin(plan_set).sum())
+    nr_actiuni = int((~df_view["Tiker"].isin(plan_set)).sum())
+
     with c_cnt:
-        filtru_txt = f" · 🟢 {len(df_view)} cu RSI ≤ 30" if st.session_state.rec_rsi_30 else ""
         st.markdown(
-            f"<div style='padding-top:8px;font-size:13px;color:{th['c1']};font-weight:600;'>"
-            f"📊 Tikere selectate: <span style='color:#FFFFFF;'>{len(sel_tk)}</span> / {len(base_df)}{filtru_txt}"
+            f"<div style='font-size:12px;line-height:1.35;color:{th['c1']};font-weight:600;'>"
+            f"<div>📈 Acțiuni: <span style='color:#FFFFFF;'>{nr_actiuni}</span></div>"
+            f"<div>📅 Plan Investiții: <span style='color:#FFFFFF;'>{nr_plan}</span></div>"
             f"</div>",
             unsafe_allow_html=True
         )
