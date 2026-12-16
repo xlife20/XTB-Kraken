@@ -225,5 +225,28 @@ def render_recomandat(hr):
         st.markdown(f"<div style='font-size:12px;line-height:1.35;color:{th['c1']};font-weight:600;'><div>📈 Acțiuni: <span style='color:#FFF;'>{nr_actiuni}</span></div><div>📅 Plan Investiții: <span style='color:#FFF;'>{nr_plan}</span></div></div>", unsafe_allow_html=True)
 
     df_view = df_view.sort_values(["_ord", "Valoare piață"], ascending=[True, False]).reset_index(drop=True)
-    cols_show = ["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 50 %", "vs SMA 200 %", "MACD", "ATR %", "Poziție 52S %", "Acțiune Recomandată", "Explicație Tehnică"]
-    st.dataframe(stil_tabel(df_view[cols_show]), use_container_width=True, hide_index=True)
+    cols_show = ["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 50 %", "vs SMA 200 %", "MACD", "ATR %", "Poziție 52S %", "Acțiune Recomandată"]
+    col_info = {
+        "Clasă": st.column_config.TextColumn("Clasă", help="Categoria activului: Acțiuni, ETF-uri, Mărfuri / ETC sau Crypto."),
+        "Tiker": st.column_config.TextColumn("Tiker", help="Simbolul bursier unic al activului (ex: AAPL, SXR8.DE)."),
+        "Companie": st.column_config.TextColumn("Companie", help="Denumirea completă a companiei sau a fondului. Cele cu 🆕 sunt adăugate manual în simulare."),
+        "Preț curent": st.column_config.NumberColumn("Preț curent", help="Ultimul preț de tranzacționare preluat live de pe bursă."),
+        "Mon.": st.column_config.TextColumn("Mon.", help="Moneda în care este cotat activul la bursă (USD, EUR, GBP)."),
+        "Valoare piață": st.column_config.NumberColumn("Valoare piață", help="Valoarea actuală în EUR a poziției tale (0.00 € pentru tikerele nedeținute adăugate manual)."),
+        "Rand. %": st.column_config.TextColumn("Rand. %", help="Profitul sau pierderea procentuală a poziției tale față de suma investită."),
+        "Pond. Total %": st.column_config.TextColumn("Pond. Total %", help="Procentul pe care îl ocupă acest activ din valoarea totală a pozițiilor selectate în tabel."),
+        "RSI (14)": st.column_config.NumberColumn("RSI (14)", help="Indicele de forță relativă pe 14 zile (0–100). Sub 30 = supravândut (preț mic); Peste 70 = supracumpărat (scump)."),
+        "vs SMA 50 %": st.column_config.TextColumn("vs SMA 50 %", help="Distanța procentuală față de media ultimelor 50 de zile (trendul pe termen scurt/mediu)."),
+        "vs SMA 200 %": st.column_config.TextColumn("vs SMA 200 %", help="Distanța procentuală față de media ultimelor 200 de zile (trendul pe termen lung / 1 an)."),
+        "MACD": st.column_config.TextColumn("MACD", help="Impulsul trendului: Pozitiv = cumpărătorii preiau controlul; Negativ = prețul încă are presiune de scădere."),
+        "ATR %": st.column_config.TextColumn("ATR %", help="Volatilitatea medie zilnică a prețului (cât % oscilează în medie activul într-o zi)."),
+        "Poziție 52S %": st.column_config.TextColumn("Poziție 52S %", help="Unde se află prețul între minimul (0%) și maximul (100%) ultimului an (52 de săptămâni)."),
+        "Acțiune Recomandată": st.column_config.TextColumn("Acțiune Recomandată", help="Semnalul tehnic rezultat. Pune cursorul pe orice rând din această coloană pentru a citi explicația detaliată."),
+    }
+
+    styler = stil_tabel(df_view[cols_show])
+    ttips = pd.DataFrame("", index=df_view.index, columns=cols_show)
+    ttips["Acțiune Recomandată"] = df_view["Explicație Tehnică"].values
+    styler = styler.set_tooltips(ttips)
+
+    st.dataframe(styler, column_config=col_info, use_container_width=True, hide_index=True)
