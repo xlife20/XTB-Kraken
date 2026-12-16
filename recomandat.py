@@ -91,42 +91,62 @@ def render_recomandat(hr):
     c_btn1, c_btn2, c_cnt = st.columns((1.3, 1.1, 2.6))
     with c_btn1:
         with st.popover("🧪 Selectează Portofoliu", use_container_width=True):
-            c_in, c_add = st.columns((3, 1.2))
+            st.markdown("""
+            <style>
+            div[data-testid="stPopoverBody"] button[kind="primary"] {
+                background: linear-gradient(135deg, #b91c1c, #dc2626) !important;
+                border-color: #ef4444 !important;
+                color: #FFFFFF !important;
+            }
+            </style>
+            """, unsafe_allow_html=True)
+
+            xtb_all_tk = xtb_df["Tiker"].tolist() if not xtb_df.empty else list()
+            opt_adauga = [t for t in xtb_all_tk if t not in set(lista_activa)]
+
+            c_in, c_add = st.columns((4, 1))
             with c_in:
-                nou_tk = st.text_input(
-                    "Adaugă tiker:",
-                    key="rec_add_tk_in",
+                de_adaugat = st.multiselect(
+                    "Adaugă tikere:",
+                    options=opt_adauga,
+                    default=list(),
+                    accept_new_options=True,
+                    key="rec_add_ms",
                     label_visibility="collapsed",
-                    placeholder="Introdu tiker (ex: AAPL, NVDA, ARE)..."
+                    placeholder="Alege din XTB sau scrie tiker nou..."
                 )
             with c_add:
-                if st.button("➕ Adaugă", key="rec_btn_add_tk", use_container_width=True) and nou_tk.strip():
+                if st.button("➕", key="rec_btn_add_tk", disabled=(len(de_adaugat) == 0), use_container_width=True):
                     schimbat = False
-                    for part in nou_tk.split(","):
-                        if part.strip():
-                            sym_res, _ = rezolva_tiker_si_isin(part.strip())
-                            if sym_res not in lista_activa:
-                                lista_activa.append(sym_res)
-                                schimbat = True
+                    for item in de_adaugat:
+                        for part in str(item).split(","):
+                            if part.strip():
+                                sym_res, _ = rezolva_tiker_si_isin(part.strip())
+                                if sym_res not in lista_activa:
+                                    lista_activa.append(sym_res)
+                                    schimbat = True
                     if schimbat and gh_save(FIS_REC, pd.DataFrame({"Tiker": lista_activa}), sha_rec):
                         gh_get.clear()
                         st.session_state["rec_selected_tickers"] = lista_activa
                         st.rerun()
 
-            de_sters = st.multiselect(
-                "Elimină tikere:",
-                options=lista_activa,
-                default=list(),
-                key="rec_del_ms",
-                label_visibility="collapsed",
-                placeholder="Selectează tikerele pe care vrei să le scoți..."
-            )
-            if st.button("🗑️ Elimină selectate", key="rec_btn_del", disabled=(len(de_sters) == 0), use_container_width=True):
-                lista_noua = [t for t in lista_activa if t not in set(de_sters)]
-                if gh_save(FIS_REC, pd.DataFrame({"Tiker": lista_noua}), sha_rec):
-                    gh_get.clear()
-                    st.session_state["rec_selected_tickers"] = lista_noua
-                    st.rerun()
+            c_out, c_del = st.columns((4, 1))
+            with c_out:
+                de_sters = st.multiselect(
+                    "Elimină tikere:",
+                    options=lista_activa,
+                    default=list(),
+                    key="rec_del_ms",
+                    label_visibility="collapsed",
+                    placeholder="Selectează tikerele de eliminat..."
+                )
+            with c_del:
+                if st.button("➖", key="rec_btn_del", type="primary", disabled=(len(de_sters) == 0), use_container_width=True):
+                    lista_noua = [t for t in lista_activa if t not in set(de_sters)]
+                    if gh_save(FIS_REC, pd.DataFrame({"Tiker": lista_noua}), sha_rec):
+                        gh_get.clear()
+                        st.session_state["rec_selected_tickers"] = lista_noua
+                        st.rerun()
 
     with c_btn2:
         st.button(
