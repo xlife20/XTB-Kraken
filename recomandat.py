@@ -225,6 +225,7 @@ def render_recomandat(hr):
         st.markdown(f"<div style='font-size:12px;line-height:1.35;color:{th['c1']};font-weight:600;'><div>📈 Acțiuni: <span style='color:#FFF;'>{nr_actiuni}</span></div><div>📅 Plan Investiții: <span style='color:#FFF;'>{nr_plan}</span></div></div>", unsafe_allow_html=True)
 
     df_view = df_view.sort_values(["_ord", "Valoare piață"], ascending=[True, False]).reset_index(drop=True)
+    st.session_state["export_rec_df"] = df_view[["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 50 %", "vs SMA 200 %", "MACD", "ATR %", "Poziție 52S %", "Acțiune Recomandată", "Explicație Tehnică"]].copy()
     cols_show = ["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 50 %", "vs SMA 200 %", "MACD", "ATR %", "Poziție 52S %", "Acțiune Recomandată"]
     col_help = {
         "Clasă": "Categoria activului: Acțiuni, ETF-uri, Mărfuri / ETC sau Crypto.",
