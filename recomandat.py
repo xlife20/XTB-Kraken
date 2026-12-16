@@ -1,6 +1,7 @@
 import pandas as pd, streamlit as st
-from utils import yf_sym, stil_tabel, parse_pct, get_watchlist, preload_info_live, get_portofoliu_combinat, get_xtb_curat
+from utils import yf_sym, stil_tabel, parse_pct, get_watchlist, preload_info_live, get_portofoliu_combinat, get_xtb_curat, clasifica_activ
 from xtb import open_xtb
+from urmareste import rezolva_tiker_si_isin
 from ui_components import get_active_theme
 
 def _analiza_pozitie(row):
@@ -33,33 +34,86 @@ def _get_plan_tickers():
         return set()
     return {yf_sym(str(r[c_tk]).strip()) for _, r in op.iterrows() if "plan" in str(r.get(c_pr, "")).lower()}
 
+def _build_manual_rows(manual_syms: list) -> pd.DataFrame:
+    if not manual_syms:
+        return pd.DataFrame()
+    live_map = preload_info_live(manual_syms)
+    rows = list()
+    for sym in manual_syms:
+        dl = live_map.get(sym)
+        if not dl:
+            continue
+        p = float(dl["p"])
+        cls = clasifica_activ(sym, dl["nume"], dl["sec"], "XTB")
+        rows.append({
+            "Tiker": sym,
+            "Companie": f"🆕 {dl['nume']}",
+            "Sector": dl["sec"],
+            "Preț curent": round(p, 4 if p < 5 else 2),
+            "Mon.": dl["mon"],
+            "Valoare investită": 0.0,
+            "Valoare piață": 0.0,
+            "Profit / Pierdere": 0.0,
+            "Rand. %": "+0.00%",
+            "RSI (14)": dl["rsi"],
+            "vs SMA 200 %": dl["sma"],
+            "Platformă": "SIM",
+            "Clasă": cls,
+            "Pondere %": "0.00%",
+        })
+    return pd.DataFrame(rows)
+
 def render_recomandat(hr):
     th = get_active_theme()
     st.markdown(hr, unsafe_allow_html=True)
-    base_df = get_portofoliu_combinat()
-
-    if base_df.empty:
-        st.info("Nu există încă date în portofoliu. Importă rapoartele XTB sau Kraken pentru a genera recomandări automate.")
-        return
+    comb_df = get_portofoliu_combinat()
+    xtb_df = comb_df[comb_df["Platformă"] == "XTB"].copy().reset_index(drop=True) if not comb_df.empty else pd.DataFrame()
 
     st.session_state.setdefault("rec_rsi_30", False)
+    st.session_state.setdefault("rec_manual_tickers", list())
+
+    manual_df = _build_manual_rows(st.session_state.rec_manual_tickers)
+    base_df = pd.concat([xtb_df, manual_df], ignore_index=True) if not manual_df.empty else xtb_df.copy()
+
+    if base_df.empty and not st.session_state.rec_manual_tickers:
+        st.info("Nu există încă date XTB în portofoliu. Importă raportul XTB sau adaugă un tiker manual din butonul de selecție.")
 
     c_btn1, c_btn2, c_cnt = st.columns((1.3, 1.1, 2.6))
     with c_btn1:
         with st.popover("🧪 Selectează Portofoliu", use_container_width=True):
-            mod_sim = st.radio(
-                "Preset selecție:",
-                ["Toate activele", "Selecție manuală"],
-                key="sim_mod_rec",
-                horizontal=True
-            )
-            toate_tk = base_df["Tiker"].tolist()
+            c_in, c_add = st.columns((3, 1.2))
+            with c_in:
+                nou_tk = st.text_input(
+                    "Adaugă tiker nou:",
+                    key="rec_add_tk_in",
+                    label_visibility="collapsed",
+                    placeholder="Adaugă tiker nou (ex: AAPL, NVDA)..."
+                )
+            with c_add:
+                if st.button("➕ Adaugă", key="rec_btn_add_tk", use_container_width=True) and nou_tk.strip():
+                    existente = set(base_df["Tiker"].tolist()) if not base_df.empty else set()
+                    adaugate = False
+                    for part in nou_tk.split(","):
+                        if part.strip():
+                            sym_res, _ = rezolva_tiker_si_isin(part.strip())
+                            if sym_res not in existente and sym_res not in st.session_state.rec_manual_tickers:
+                                st.session_state.rec_manual_tickers.append(sym_res)
+                                adaugate = True
+                    if adaugate:
+                        st.rerun()
+
+            if st.session_state.rec_manual_tickers:
+                if st.button("🗑️ Șterge tikerele adăugate manual", key="rec_clr_man", use_container_width=True):
+                    st.session_state.rec_manual_tickers = list()
+                    st.rerun()
+
+            toate_tk = base_df["Tiker"].tolist() if not base_df.empty else list()
             sel_tk = st.multiselect(
-                "Active incluse:",
+                "Active incluse în tabel:",
                 options=toate_tk,
                 default=toate_tk,
-                key=f"sim_ms_{mod_sim}",
-                placeholder="Alege activele din portofoliu..."
+                key="sim_ms_xtb_only",
+                placeholder="Alege activele..."
             )
 
     prev_sel = st.session_state.get("rec_selected_tickers")
@@ -77,7 +131,7 @@ def render_recomandat(hr):
         )
 
     plan_set = _get_plan_tickers()
-    all_df = base_df[base_df["Tiker"].isin(sel_tk)].copy().reset_index(drop=True) if sel_tk else base_df.iloc[0:0].copy()
+    all_df = base_df[base_df["Tiker"].isin(sel_tk)].copy().reset_index(drop=True) if (not base_df.empty and sel_tk) else pd.DataFrame()
 
     if all_df.empty:
         with c_cnt:
@@ -88,7 +142,7 @@ def render_recomandat(hr):
                 f"</div>",
                 unsafe_allow_html=True
             )
-        st.warning("Selectează cel puțin un activ din butonul 🧪 Selectează Portofoliu.")
+        st.warning("Selectează cel puțin un activ sau adaugă un tiker nou din butonul 🧪 Selectează Portofoliu.")
         return
 
     tot_pia = float(all_df["Valoare piață"].sum()) or 1.0
