@@ -73,14 +73,27 @@ def header_live():
     px = float(tx["Profit / Pierdere"].sum()) if not tx.empty else 0.0
     pk = float(((tk["Cantit."] - tk["Recomp. Earn"]) * tk["Preț curent"] - tk["Valoare investită"]).sum()) if not tk.empty else 0.0
 
-    box = lambda t, s, v, c=th["c3"], sg="": f"<div class='hud-box' style='flex:1.15 1 0;min-width:0;padding:8px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{t} <span style='color:#64748B'>({s})</span></div><div class='hud-val' style='color:{c};font-size:15px;margin-top:3px;white-space:nowrap;'>{sg}{v:,.2f} €</div></div>"
+    col_pn = lambda v: "#00FF66" if v >= 0 else "#FF5722"
+    sgn_pn = lambda v: "+" if v > 0 else ""
+
+    box = lambda t, s, v, c=th["c3"], sg="": f"<div class='hud-box' style='flex:1.15 1 0;min-width:0;padding:8px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-left:3px solid {c};'><div class='hud-title' style='font-size:9px;margin:0;white-space:nowrap;'>{t} <span style='color:#64748B'>({s})</span></div><div class='hud-val' style='color:{c} !important;font-size:15px;margin-top:3px;white-space:nowrap;'>{sg}{v:,.2f} €</div></div>"
 
     if st.session_state.get("b1"):
-        ch = f"{box('Depozit','XTB',dep_x,th['c1'])}{box('Retragere','XTB',ret_x,th['c2'],'-' if ret_x>0 else '')}{box('Investit','XTB',inv_x,'#38BDF8')}{box('Profit','XTB',px,th['c3'] if px>=0 else th['c2'],'+' if px>0 else '')}{box('Divident','Net XTB',div_x,th['c3'] if div_x>=0 else th['c2'])}"
+        ch = f"{box('Depozit','XTB',dep_x,th['c1'])}{box('Retragere','XTB',ret_x,th['c2'],'-' if ret_x>0 else '')}{box('Investit','XTB',inv_x,'#38BDF8')}{box('Profit','XTB',px,col_pn(px),sgn_pn(px))}{box('Divident','Net XTB',div_x,col_pn(div_x),sgn_pn(div_x))}"
     elif st.session_state.get("b2"):
-        ch = f"{box('Depozit','Kraken',dep_k,th['c1'])}{box('Retragere','Kraken',ret_k,th['c2'],'-' if ret_k>0 else '')}{box('Investit','Kraken',inv_k,'#38BDF8')}{box('EARN','Kraken',earn_k,'#facc15')}{box('Profit','Kraken',pk,th['c3'] if pk>=0 else th['c2'],'+' if pk>0 else '')}"
+        ch = f"{box('Depozit','Kraken',dep_k,th['c1'])}{box('Retragere','Kraken',ret_k,th['c2'],'-' if ret_k>0 else '')}{box('Investit','Kraken',inv_k,'#38BDF8')}{box('EARN','Kraken',earn_k,'#facc15')}{box('Profit','Kraken',pk,col_pn(pk),sgn_pn(pk))}"
+    elif st.session_state.get("b3"):
+        inv_tot = inv_x + inv_k
+        prof_tot = px + pk
+        castig_tot = prof_tot + div_x + earn_k
+        ch = (
+            f"{box('Investit', 'Total', inv_tot, '#38BDF8')}"
+            f"{box('Profit', 'Total', prof_tot, col_pn(prof_tot), sgn_pn(prof_tot))}"
+            f"{box('Divident', 'Net XTB', div_x, col_pn(div_x), sgn_pn(div_x))}"
+            f"{box('Câștig', 'Total', castig_tot, col_pn(castig_tot), sgn_pn(castig_tot))}"
+        )
     else:
-        ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,th['c3'] if (px+pk)>=0 else th['c2'],'+' if (px+pk)>=0 else '')}"
+        ch = f"{box('Depozit','Total',dep_x+dep_k,th['c1'])}{box('Retragere','Total',ret_x+ret_k,th['c2'],'-' if (ret_x+ret_k)>0 else '')}{box('Investit','Total',inv_x+inv_k,'#38BDF8')}{box('Profit','Total',px+pk,col_pn(px+pk),sgn_pn(px+pk))}"
 
     clock_box = f"<div class='hud-box' style='flex:0 0 auto;padding:6px 14px;font-size:10px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;line-height:1.38;border-left:2px solid {th['c1']};white-space:nowrap;'><div style='border-bottom:1px solid #1e3a5f;padding-bottom:2px;margin-bottom:2px;font-weight:700;'>🕒 {es:%H:%M} 🇪🇸 | {us:%H:%M} 🇺🇸</div><div>🇺🇸 Wall Street: {st_wall_street()}</div><div>🇪🇺 Europa: {st_europa()}</div><div>₿ Crypto 24/7: <span style='color:#00FF66'>● LIVE</span></div></div>"
     st.markdown(f"<div style='display:flex;gap:6px;align-items:stretch;margin-bottom:8px;'>{indices_live_html()}{clock_box}{ch}</div>", unsafe_allow_html=True)
@@ -129,3 +142,4 @@ if st.session_state.b1: render_xtb(HR)
 elif st.session_state.b2: render_kraken(HR)
 elif st.session_state.b3: render_recomandat(HR)
 else: render_acasa(HR)
+
