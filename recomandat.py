@@ -7,46 +7,124 @@ from ui_components import get_active_theme
 FIS_REC = "recomandat_sel.csv"
 
 def _analiza_pozitie(row):
-    th = get_active_theme()
     rsi = row["RSI (14)"] if pd.notna(row["RSI (14)"]) else None
-    sma = parse_pct(row["vs SMA 200 %"])
-    rand = parse_pct(row["Rand. %"]) or 0.0
+    sma50 = parse_pct(row["vs SMA 50 %"])
+    sma200 = parse_pct(row["vs SMA 200 %"])
+    macd_poz = "Pozitiv" in str(row.get("MACD", ""))
+    atr = parse_pct(row.get("ATR %"))
+    pos52 = parse_pct(row.get("Poziție 52S %"))
+    cls = str(row.get("Clasă", "Acțiuni"))
+
+    prag_sma200 = -20.0 if cls == "Crypto" else (-10.0 if cls == "ETF-uri" else -14.0)
+    atr_txt = f" · ATR {atr:.1f}%" if atr is not None else ""
+    pos_txt = f" · 52S: {pos52:.0f}%" if pos52 is not None else ""
+
     if rsi is not None and rsi <= 30:
-        if sma is not None and sma < -12:
-            return "🟢 Cumpărare Puternică", f"Supravândut sever (RSI {rsi:.1f}) și {sma:.1f}% sub SMA 200", "1. Oportunități"
-        return "🟢 Cumpărare (DCA)", f"Zonă de supravânzare (RSI {rsi:.1f}) — preț atractiv pentru acumulare", "1. Oportunități"
-    if sma is not None and sma <= -15 and (rsi is None or rsi < 42):
-        return "🟢 Cumpărare (Retroceso)", f"Corecție majoră ({sma:.1f}% sub SMA 200) cu RSI {rsi if rsi is not None else '—'}", "1. Oportunități"
-    if rsi is not None and rsi >= 75:
-        if rand >= 20:
-            return "🔴 Marcaj Profit Parțial", f"Supracumpărat (RSI {rsi:.1f}) cu profit +{rand:.1f}% — ia 15-25% profit", "2. Supraîncălzite"
-        return "🟠 Supracumpărat", f"RSI ridicat ({rsi:.1f}) — așteaptă o corecție înainte de a cumpăra", "2. Supraîncălzite"
-    if sma is not None and sma > 0 and (rsi is None or 40 <= rsi <= 65):
-        return "🔵 Păstrează (Trend Sus)", f"Trend pozitiv (+{sma:.1f}% peste SMA 200) și RSI echilibrat", "3. Trend Pozitiv"
-    return "⚪ Păstrează / Monitorizează", "Fără semnal extrem — menține poziția actuală", "4. Neutru"
+        if macd_poz or (sma50 is not None and sma50 > -3):
+            return (
+                "🟢 Cumpărare Confirmată",
+                f"RSI {rsi:.1f} (supravândut) + impuls MACD pozitiv{pos_txt}{atr_txt}",
+                "1. Oportunități"
+            )
+        if sma200 is not None and sma200 <= prag_sma200:
+            return (
+                "🟢 Cumpărare Puternică (Treptat)",
+                f"Supravândut sever (RSI {rsi:.1f}, {sma200:.1f}% sub SMA200), MACD încă negativ — intră treptat{pos_txt}",
+                "1. Oportunități"
+            )
+        return (
+            "🟢 Cumpărare (DCA)",
+            f"Zonă supravânzare (RSI {rsi:.1f}), MACD negativ — acumulare în tranșe mici{pos_txt}{atr_txt}",
+            "1. Oportunități"
+        )
+
+    if (sma200 is not None and sma200 <= prag_sma200) or (pos52 is not None and pos52 <= 15.0):
+        if macd_poz and (rsi is None or rsi <= 52):
+            return (
+                "🟢 Cumpărare (Revenire)",
+                f"Preț redus ({sma200:+.1f}% vs SMA200) cu MACD pozitiv (semnal de revenire){pos_txt}",
+                "1. Oportunități"
+            )
+        if rsi is None or rsi <= 45:
+            return (
+                "🟡 Zonă Reducere (Așteaptă Confirmare)",
+                f"Corecție ({sma200:+.1f}% vs SMA200, RSI {rsi if rsi is not None else '—'}), dar impulsul este negativ{pos_txt}",
+                "2. Watch DCA"
+            )
+
+    if (rsi is not None and rsi >= 75) or (pos52 is not None and pos52 >= 96 and rsi is not None and rsi >= 70):
+        if not macd_poz:
+            return (
+                "🔴 Supraîncălzit (Pierde Impuls)",
+                f"RSI ridicat ({rsi:.1f}) + MACD negativ — risc ridicat de corecție{pos_txt}",
+                "3. Supraîncălzite"
+            )
+        return (
+            "🟠 Supracumpărat",
+            f"RSI ridicat ({rsi:.1f}) în trend puternic — evită cumpărarea la vârf{pos_txt}{atr_txt}",
+            "3. Supraîncălzite"
+        )
+
+    if sma200 is not None and sma200 > 0 and sma50 is not None and sma50 > 0 and macd_poz:
+        return (
+            "🔵 Păstrează (Trend Puternic)",
+            f"Peste SMA50 ({sma50:+.1f}%) și SMA200 ({sma200:+.1f}%) + MACD pozitiv{pos_txt}",
+            "4. Trend Pozitiv"
+        )
+    if sma200 is not None and sma200 > 0:
+        return (
+            "🔵 Păstrează (Trend Sus)",
+            f"Peste SMA200 ({sma200:+.1f}%), impuls neutru/slab{pos_txt}{atr_txt}",
+            "4. Trend Pozitiv"
+        )
+
+    if sma50 is not None and sma50 > 0 and macd_poz:
+        return (
+            "🔵 Recuperare Timpurie",
+            f"A trecut peste SMA50 ({sma50:+.1f}%) cu MACD pozitiv, încă sub SMA200{pos_txt}",
+            "4. Trend Pozitiv"
+        )
+
+    return (
+        "⚪ Păstrează / Monitorizează",
+        f"Trend slab/neutru (SMA50: {sma50:+.1f}% vs SMA200: {sma200:+.1f}%){pos_txt}{atr_txt}" if (sma50 is not None and sma200 is not None) else "Fără semnal extrem — menține poziția actuală",
+        "5. Neutru"
+    )
 
 def _get_plan_tickers():
     op = open_xtb(get_xtb_curat())
-    if op.empty: return set()
+    if op.empty:
+        return set()
     c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
     c_pr = "Product" if "Product" in op.columns else next((c for c in op.columns if "comment" in str(c).lower() or "plan" in str(c).lower()), None)
-    if not c_pr: return set()
+    if not c_pr:
+        return set()
     return {yf_sym(str(r[c_tk]).strip()) for _, r in op.iterrows() if "plan" in str(r.get(c_pr, "")).lower()}
 
-def _build_manual_rows(manual_syms: list) -> pd.DataFrame:
-    if not manual_syms: return pd.DataFrame()
-    live_map = preload_info_live(manual_syms)
+def _build_manual_rows(manual_syms: list, live_map: dict) -> pd.DataFrame:
+    if not manual_syms:
+        return pd.DataFrame()
     rows = list()
     for sym in manual_syms:
         dl = live_map.get(sym)
-        if not dl: continue
+        if not dl:
+            continue
         p = float(dl["p"])
         rows.append({
-            "Tiker": sym, "Companie": f"🆕 {dl['nume']}", "Sector": dl["sec"],
-            "Preț curent": round(p, 4 if p < 5 else 2), "Mon.": dl["mon"],
-            "Valoare investită": 0.0, "Valoare piață": 0.0, "Profit / Pierdere": 0.0,
-            "Rand. %": "+0.00%", "RSI (14)": dl["rsi"], "vs SMA 200 %": dl["sma"],
-            "Platformă": "SIM", "Clasă": clasifica_activ(sym, dl["nume"], dl["sec"], "XTB"), "Pondere %": "0.00%",
+            "Tiker": sym,
+            "Companie": f"🆕 {dl['nume']}",
+            "Sector": dl["sec"],
+            "Preț curent": round(p, 4 if p < 5 else 2),
+            "Mon.": dl["mon"],
+            "Valoare investită": 0.0,
+            "Valoare piață": 0.0,
+            "Profit / Pierdere": 0.0,
+            "Rand. %": "+0.00%",
+            "RSI (14)": dl["rsi"],
+            "vs SMA 200 %": dl["sma"],
+            "Platformă": "SIM",
+            "Clasă": clasifica_activ(sym, dl["nume"], dl["sec"], "XTB"),
+            "Pondere %": "0.00%",
         })
     return pd.DataFrame(rows)
 
@@ -113,9 +191,11 @@ def render_recomandat(hr):
         st.button("🟢 RSI ≤ 30", key="btn_rec_rsi30", type="primary" if st.session_state.rec_rsi_30 else "secondary", use_container_width=True, on_click=lambda: st.session_state.update(rec_rsi_30=not st.session_state.rec_rsi_30))
 
     plan_set = _get_plan_tickers()
+    live_all = preload_info_live(lista_activa)
+
     detinute_tk = [t for t in lista_activa if not xtb_map_df.empty and t in xtb_map_df.index]
     nedetinute_tk = [t for t in lista_activa if xtb_map_df.empty or t not in xtb_map_df.index]
-    all_df = pd.concat([xtb_map_df.loc[detinute_tk].reset_index(drop=True) if detinute_tk else pd.DataFrame(), _build_manual_rows(nedetinute_tk)], ignore_index=True)
+    all_df = pd.concat([xtb_map_df.loc[detinute_tk].reset_index(drop=True) if detinute_tk else pd.DataFrame(), _build_manual_rows(nedetinute_tk, live_all)], ignore_index=True)
 
     if all_df.empty:
         with c_cnt:
@@ -125,6 +205,11 @@ def render_recomandat(hr):
 
     tot_pia = float(all_df["Valoare piață"].sum()) or 1.0
     all_df["Pond. Total %"] = all_df["Valoare piață"].apply(lambda x: f"{(x / tot_pia * 100):.2f}%")
+
+    all_df["vs SMA 50 %"] = all_df["Tiker"].apply(lambda t: live_all.get(t, {}).get("sma50", "—"))
+    all_df["MACD"] = all_df["Tiker"].apply(lambda t: live_all.get(t, {}).get("macd_txt", "—"))
+    all_df["ATR %"] = all_df["Tiker"].apply(lambda t: live_all.get(t, {}).get("atr_pct", "—"))
+    all_df["Poziție 52S %"] = all_df["Tiker"].apply(lambda t: live_all.get(t, {}).get("pos_52", "—"))
 
     rez = all_df.apply(_analiza_pozitie, axis=1)
     all_df["Acțiune Recomandată"] = [r[0] for r in rez]
@@ -139,5 +224,5 @@ def render_recomandat(hr):
         st.markdown(f"<div style='font-size:12px;line-height:1.35;color:{th['c1']};font-weight:600;'><div>📈 Acțiuni: <span style='color:#FFF;'>{nr_actiuni}</span></div><div>📅 Plan Investiții: <span style='color:#FFF;'>{nr_plan}</span></div></div>", unsafe_allow_html=True)
 
     df_view = df_view.sort_values(["_ord", "Valoare piață"], ascending=[True, False]).reset_index(drop=True)
-    cols_show = ["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 200 %", "Acțiune Recomandată", "Explicație Tehnică"]
+    cols_show = ["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 50 %", "vs SMA 200 %", "MACD", "ATR %", "Poziție 52S %", "Acțiune Recomandată", "Explicație Tehnică"]
     st.dataframe(stil_tabel(df_view[cols_show]), use_container_width=True, hide_index=True)
