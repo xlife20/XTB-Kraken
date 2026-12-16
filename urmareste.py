@@ -458,7 +458,7 @@ def render_urmareste():
             sym_c = yf_sym(row["Tiker"])
             return analiza_rapida_tabel(sym_c, row.get("ISIN", "—"), teh_map.get(sym_c))
 
-        with ThreadPoolExecutor(max_workers=12) as ex:
+        with ThreadPoolExecutor(max_workers=4) as ex:
             rezultate = [r for r in ex.map(_proc_row, lista_salvata) if r is not None]
 
         if rezultate:
