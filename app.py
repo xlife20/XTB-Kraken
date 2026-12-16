@@ -1,11 +1,11 @@
-import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 import pandas as pd, streamlit as st, yfinance as yf
 
 from ui_components import apply_global_theme, render_settings_button
-from utils import gh_get, num, cur_xtb, prep_kr, fx_live, info_live
-from xtb import tbl_xtb, tbl_div, render_xtb
-from kraken import tbl_kraken, tbl_kraken_ist, tbl_kraken_dep, spark_7d, render_kraken
+from utils import num, get_xtb_curat, get_kraken_curat
+from xtb import tbl_xtb, render_xtb
+from kraken import tbl_kraken, tbl_kraken_dep, render_kraken
 from recomandat import render_recomandat
 from import_date import render_import
 from acasa import render_acasa
@@ -37,13 +37,15 @@ def indices_live_html():
 @st.fragment(run_every=60)
 def header_live():
     utc = datetime.now(timezone.utc)
-    es, us = utc + timedelta(hours=1), utc - timedelta(hours=5)
+    es = utc.astimezone(ZoneInfo("Europe/Madrid"))
+    us = utc.astimezone(ZoneInfo("America/New_York"))
     mins_es = es.hour * 60 + es.minute
+    mins_us = us.hour * 60 + us.minute
 
     def st_wall_street():
-        if es.weekday() >= 5: return "<span style='color:#FF5722'>● ÎNCHIS</span>"
-        if 930 <= mins_es <= 1320: return "<span style='color:#00FF66'>● DESCHIS</span>"
-        if 600 <= mins_es < 930: return "<span style='color:#facc15'>● PRE-MARKET</span>"
+        if us.weekday() >= 5: return "<span style='color:#FF5722'>● ÎNCHIS</span>"
+        if 570 <= mins_us <= 960: return "<span style='color:#00FF66'>● DESCHIS</span>"
+        if 240 <= mins_us < 570: return "<span style='color:#facc15'>● PRE-MARKET</span>"
         return "<span style='color:#FF5722'>● ÎNCHIS</span>"
 
     def st_europa():
@@ -52,9 +54,7 @@ def header_live():
         if 480 <= mins_es < 540: return "<span style='color:#facc15'>● PRE-MARKET</span>"
         return "<span style='color:#FF5722'>● ÎNCHIS</span>"
 
-    raw_x, _ = gh_get("date_xtb.csv")
-    raw_k, _ = gh_get("date_kraken.csv")
-    dx, dk = cur_xtb(raw_x), prep_kr(raw_k)
+    dx, dk = get_xtb_curat(), get_kraken_curat()
 
     cx = dx[dx["_tip_raport"] == "XTB Cash"] if (not dx.empty and "_tip_raport" in dx.columns) else pd.DataFrame()
     tc = cx["Type"].astype(str).str.lower() if not cx.empty else pd.Series(dtype=str)
@@ -115,13 +115,12 @@ with nav_cols[4]:
 
 if st.session_state.msg:
     for m in st.session_state.msg:
-        if m.startswith("✅"): st.success(m)
-        elif m.startswith("ℹ️"): st.info(m)
-        else: st.error(m)
+        if m.startswith(("✅", "ℹ️")):
+            st.toast(m)
+        else:
+            st.error(m)
     if not st.session_state.err:
-        time.sleep(4)
         st.session_state.msg = list()
-        st.rerun()
 
 HR = f"<hr style='border:none;border-top:1px solid {th['c1']}55;margin:8px 0 12px 0;'>"
 
