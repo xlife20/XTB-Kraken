@@ -308,11 +308,12 @@ def clasifica_activ(tiker: str, companie: str = "", sector: str = "", platforma:
     tk = str(tiker).upper().strip()
     nm = str(companie).lower()
     sec = str(sector).upper()
+    etf_cunoscute = {"SPYD.DE", "SXR8.DE", "FGEA.DE", "VGWE.DE", "SXRV.DE", "COPX.L", "URNU.DE", "EUNL.DE", "VWCE.DE", "QDVE.DE", "IUSN.DE"}
     if platforma == "Kraken" or any(k in tk for k in ("BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "LINK", "BTCE", "ETHE", "VBTC", "VETH", "21XB", "21XE", "VT0P")) or any(w in nm for w in ("bitcoin", "ethereum", "crypto", "solana")):
         return "Crypto"
     if any(w in nm.upper() for w in ("ETC", "PHYSICAL GOLD", "PHYSICAL SILVER", "GOLD", "SILVER", "COMMODIT")) or tk in ("SGLD.L", "SSLN.L", "PHAU.L", "PHAG.L", "4GLD.DE", "EGLN.L", "ISLN.L"):
         return "Mărfuri / ETC"
-    if sec == "ETF" or any(w in nm.upper() for w in ("ETF", "ETN", "ISHARES", "VANGUARD", "INVESCO", "WISDOMTREE", "AMUNDI", "XTRACKERS", "SPDR")):
+    if tk in etf_cunoscute or sec == "ETF" or any(w in nm.upper() for w in ("ETF", "ETN", "ISHARES", "VANGUARD", "INVESCO", "WISDOMTREE", "AMUNDI", "XTRACKERS", "SPDR")):
         return "ETF-uri"
     return "Acțiuni"
 
