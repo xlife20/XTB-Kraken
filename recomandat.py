@@ -39,16 +39,17 @@ def _analiza_pozitie(row):
         )
 
     if (sma200 is not None and sma200 <= prag_sma200) or (pos52 is not None and pos52 <= 15.0):
+        sma200_txt = f"{sma200:+.1f}% vs SMA200" if sma200 is not None else "aproape de minimul 52S"
         if macd_poz and (rsi is None or rsi <= 52):
             return (
                 "🟢 Cumpărare (Revenire)",
-                f"Preț redus ({sma200:+.1f}% vs SMA200) cu MACD pozitiv (semnal de revenire){pos_txt}",
+                f"Preț redus ({sma200_txt}) cu MACD pozitiv (semnal de revenire){pos_txt}",
                 "1. Oportunități"
             )
         if rsi is None or rsi <= 45:
             return (
                 "🟡 Zonă Reducere (Așteaptă Confirmare)",
-                f"Corecție ({sma200:+.1f}% vs SMA200, RSI {rsi if rsi is not None else '—'}), dar impulsul este negativ{pos_txt}",
+                f"Corecție ({sma200_txt}, RSI {rsi if rsi is not None else '—'}), dar impulsul este negativ{pos_txt}",
                 "2. Watch DCA"
             )
 
