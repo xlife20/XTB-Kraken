@@ -22,6 +22,7 @@ def _analiza_pozitie(row):
     return "⚪ Păstrează / Monitorizează", "Fără semnal extrem — menține poziția actuală", "#94a3b8", "4. Neutru"
 
 def render_recomandat(hr):
+    th = get_active_theme()
     st.markdown(hr, unsafe_allow_html=True)
     base_df = get_portofoliu_combinat()
 
@@ -31,22 +32,20 @@ def render_recomandat(hr):
 
     st.session_state.setdefault("rec_rsi_30", False)
 
-    c_btn1, c_btn2, _ = st.columns((1.3, 1.1, 2.6))
+    c_btn1, c_btn2, c_cnt = st.columns((1.3, 1.1, 2.6))
     with c_btn1:
         with st.popover("🧪 Selectează Portofoliu", use_container_width=True):
             mod_sim = st.radio(
                 "Preset selecție:",
-                ["Toate activele", "Doar XTB", "Selecție manuală"],
+                ["Toate activele", "Selecție manuală"],
                 key="sim_mod_rec",
                 horizontal=True
             )
             toate_tk = base_df["Tiker"].tolist()
-            xtb_tk = base_df[base_df["Platformă"] == "XTB"]["Tiker"].tolist()
-            def_sel = xtb_tk if mod_sim == "Doar XTB" else toate_tk
             sel_tk = st.multiselect(
                 "Active incluse:",
                 options=toate_tk,
-                default=def_sel,
+                default=toate_tk,
                 key=f"sim_ms_{mod_sim}",
                 placeholder="Alege activele din portofoliu..."
             )
@@ -67,6 +66,8 @@ def render_recomandat(hr):
 
     all_df = base_df[base_df["Tiker"].isin(sel_tk)].copy().reset_index(drop=True) if sel_tk else base_df.iloc[0:0].copy()
     if all_df.empty:
+        with c_cnt:
+            st.markdown(f"<div style='padding-top:8px;font-size:13px;color:{th['c2']};font-weight:600;'>📊 0 / {len(base_df)} tikere selectate</div>", unsafe_allow_html=True)
         st.warning("Selectează cel puțin un activ din butonul 🧪 Selectează Portofoliu.")
         return
 
@@ -82,8 +83,17 @@ def render_recomandat(hr):
     if st.session_state.rec_rsi_30:
         df_view = df_view[pd.to_numeric(df_view["RSI (14)"], errors="coerce") <= 30.0]
 
+    with c_cnt:
+        filtru_txt = f" · 🟢 {len(df_view)} cu RSI ≤ 30" if st.session_state.rec_rsi_30 else ""
+        st.markdown(
+            f"<div style='padding-top:8px;font-size:13px;color:{th['c1']};font-weight:600;'>"
+            f"📊 Tikere selectate: <span style='color:#FFFFFF;'>{len(sel_tk)}</span> / {len(base_df)}{filtru_txt}"
+            f"</div>",
+            unsafe_allow_html=True
+        )
+
     df_view = df_view.sort_values(["_ord", "Valoare piață"], ascending=[True, False]).reset_index(drop=True)
-    cols_show = ["Platformă", "Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 200 %", "Acțiune Recomandată", "Explicație Tehnică"]
+    cols_show = ["Clasă", "Tiker", "Companie", "Preț curent", "Mon.", "Valoare piață", "Rand. %", "Pond. Total %", "RSI (14)", "vs SMA 200 %", "Acțiune Recomandată", "Explicație Tehnică"]
     st.dataframe(stil_tabel(df_view[cols_show]), use_container_width=True, hide_index=True)
 
     wl_syms = [yf_sym(w) for w in get_watchlist() if yf_sym(w) not in set(base_df["Tiker"])]
