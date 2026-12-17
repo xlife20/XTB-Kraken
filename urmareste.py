@@ -190,13 +190,13 @@ def render_urmareste():
         sym, isin_g = rezolva_tiker_si_isin(nou)
         if sym and not any(x["Tiker"] == sym for x in lista_salvata):
             lista_salvata.append({"Tiker": sym, "ISIN": isin_g})
-            gh_save(FIS_URM, pd.DataFrame(lista_salvata), sha_urm, f"Add {sym}")
+            gh_save(FIS_URM, pd.DataFrame(lista_salvata), f"Add {sym}", sha_urm)
             st.rerun()
 
     sel_del = st.session_state.get("urm_sel_tiker", "")
     if c3.button("🗑️ Șterge", use_container_width=True, disabled=not sel_del):
         lista_noua = [x for x in lista_salvata if x["Tiker"] != sel_del]
-        gh_save(FIS_URM, pd.DataFrame(lista_noua), sha_urm, f"Del {sel_del}")
+        gh_save(FIS_URM, pd.DataFrame(lista_noua), f"Del {sel_del}", sha_urm)
         st.session_state["urm_sel_tiker"] = ""
         st.rerun()
     if c4.button("🔄 Refresh", use_container_width=True):
@@ -205,7 +205,7 @@ def render_urmareste():
 
     if lista_salvata:
         if _populeaza_isin_batch(lista_salvata):
-            gh_save(FIS_URM, pd.DataFrame(lista_salvata), sha_urm, "Auto-populate ISIN")
+            gh_save(FIS_URM, pd.DataFrame(lista_salvata), "Auto-populate ISIN", sha_urm))
 
         syms = [x["Tiker"] for x in lista_salvata]
         hist_map = _istoric_batch_2y(tuple(syms))
