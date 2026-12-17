@@ -58,44 +58,42 @@ def _ruleaza_xtb_scan(tikere_tuple: tuple, port_syms_tuple: tuple) -> list:
 
     with ThreadPoolExecutor(max_workers=6) as ex:
         return [r for r in ex.map(_proc, tikere_tuple) if r is not None]
+
 def render_recomandat(HR=None):
     tabs_rec = ["Portofoliu", "Acțiuni", "ETF", "Crypto", "XTB Scan"]
     if "rec_subtab" not in st.session_state:
         st.session_state["rec_subtab"] = None
-    if "rec_show_manage" not in st.session_state:
-        st.session_state["rec_show_manage"] = False
 
+    # CSS: Butoane sub-tab ca text curat fara chenar, cu steluta galbena cand sunt active
     st.markdown("""
         <style>
         div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) button,
-        div[data-testid="stHorizontalBlock"] button[kind="secondary"],
-        div[data-testid="stHorizontalBlock"] button[kind="primary"] {
+        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) div[data-testid="stPopover"] > button {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: #94a3b8 !important;
+            font-size: 0.92rem !important;
+            font-weight: 500 !important;
+            padding: 0.2rem 0.35rem !important;
             white-space: nowrap !important;
+            min-height: 0 !important;
+        }
+        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) button:hover,
+        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) div[data-testid="stPopover"] > button:hover {
+            color: #f8fafc !important;
+        }
+        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) button[kind="primary"] {
+            color: #fbbf24 !important;
+            font-weight: 700 !important;
+        }
+        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) div[data-testid="stPopover"] svg {
+            display: none !important;
         }
         </style>
     """, unsafe_allow_html=True)
 
-    # Bara perfect aliniata pe un singur rand (fara elemente extra deasupra butoanelor)
-    cols_t = st.columns([1.15, 1.05, 0.85, 0.95, 1.15, 1.55, 1.05, 2.25])
-    for i, t_name in enumerate(tabs_rec):
-        is_sel = (st.session_state["rec_subtab"] == t_name)
-        lbl = f"★ {t_name}" if is_sel else f"☆ {t_name}"
-        if cols_t[i].button(lbl, key=f"rec_tab_{i}", type="primary" if is_sel else "secondary", use_container_width=True):
-            st.session_state["rec_subtab"] = t_name
-            st.rerun()
-
-    is_mgr = st.session_state["rec_show_manage"]
-    if cols_t[5].button("★ Adaugă / Șterge" if is_mgr else "☆ Adaugă / Șterge", key="rec_mgr_btn", type="primary" if is_mgr else "secondary", use_container_width=True):
-        st.session_state["rec_show_manage"] = not is_mgr
-        st.rerun()
-
-    if cols_t[6].button("🔄 Refresh", key="rec_ref_top", type="secondary", use_container_width=True):
-        st.cache_data.clear()
-        st.rerun()
-
-    sub_act = st.session_state["rec_subtab"]
-
-    # Extragem portofoliul XTB si ponderile
+    # Extragem portofoliul XTB si lista salvata inainte de randarea popover-ului
     pondere_map = {}
     xtb_owned_list = []
     df_comb = get_portofoliu_combinat()
@@ -113,64 +111,88 @@ def render_recomandat(HR=None):
                     pass
     xtb_owned_list.sort()
 
-    # Panoul Adauga / Sterge (Selectie din Portofoliu XTB + Manual + Multi-Stergere)
-    if st.session_state["rec_show_manage"]:
-        df_rec, sha_rec = gh_get(FIS_REC)
-        lista_rec = []
-        if not df_rec.empty and "Tiker" in df_rec.columns:
-            for _, r in df_rec.iterrows():
-                t = str(r.get("Tiker", "")).strip()
-                if t and t.lower() != "nan":
-                    isin_v = str(r.get("ISIN", "")).strip()
-                    lista_rec.append({"Tiker": t, "ISIN": "" if isin_v in ("-", "None", "nan") else isin_v})
+    df_rec, sha_rec = gh_get(FIS_REC)
+    lista_rec = []
+    if not df_rec.empty and "Tiker" in df_rec.columns:
+        for _, r in df_rec.iterrows():
+            t = str(r.get("Tiker", "")).strip()
+            if t and t.lower() != "nan":
+                isin_v = str(r.get("ISIN", "")).strip()
+                lista_rec.append({"Tiker": t, "ISIN": "" if isin_v in ("-", "None", "nan") else isin_v})
 
-        existing_syms = [x["Tiker"] for x in lista_rec]
-        disponibile_xtb = [s for s in xtb_owned_list if s not in existing_syms]
+    existing_syms = [x["Tiker"] for x in lista_rec]
+    disponibile_xtb = [s for s in xtb_owned_list if s not in existing_syms]
 
-        with st.container(border=True):
-            cm1, cm2 = st.columns([1.3, 1.0])
-            with cm1:
-                st.markdown("**➕ Adaugă în Recomandat XTB**")
-                sel_xtb = st.multiselect("1. Alege din portofoliul tău XTB:", options=disponibile_xtb, placeholder="Selectează tikere din XTB...")
-                nou_manual = st.text_input("2. Sau introdu manual tiker / ISIN (separate prin virgulă):", placeholder="Ex: NVDA, ASML.AS, US0378331005...")
-                if st.button("✅ Salvează în listă", key="rec_add_exec"):
-                    candidati = list(sel_xtb)
-                    if nou_manual.strip():
-                        candidati.extend([b.strip() for b in nou_manual.replace("\n", ",").replace(";", ",").split(",") if b.strip()])
-                    adaugat = False
-                    for c in candidati:
-                        sym, isin_g = rezolva_tiker_si_isin(c)
-                        if sym and not any(x["Tiker"] == sym for x in lista_rec):
-                            lista_rec.append({"Tiker": sym, "ISIN": isin_g})
-                            adaugat = True
-                    if adaugat:
-                        gh_save(FIS_REC, pd.DataFrame(lista_rec), sha_rec)
-                        st.cache_data.clear()
-                        st.rerun()
+    # Bara text cu stelute (fara chenare) + Popover Adauga / Sterge
+    cols_t = st.columns([1.15, 1.0, 0.8, 0.9, 1.1, 1.5, 1.0, 2.55])
+    for i, t_name in enumerate(tabs_rec):
+        is_sel = (st.session_state["rec_subtab"] == t_name)
+        lbl = f"★ {t_name}" if is_sel else f"☆ {t_name}"
+        if cols_t[i].button(lbl, key=f"rec_tab_{i}", type="primary" if is_sel else "secondary"):
+            st.session_state["rec_subtab"] = t_name
+            st.rerun()
 
-            with cm2:
-                st.markdown("**🗑️ Șterge din Recomandat XTB**")
-                de_sters = st.multiselect("Selectează tikerele de eliminat:", options=existing_syms, placeholder="Alege unul sau mai multe tikere...")
-                if st.button("🗑️ Șterge selectate", key="rec_del_exec", disabled=not de_sters):
-                    lista_noua = [x for x in lista_rec if x["Tiker"] not in set(de_sters)]
+    with cols_t[5]:
+        with st.popover("☆ Adaugă / Șterge"):
+            # 1. Selectie din portofoliul XTB + butoane + si -
+            c_x1, c_x2, c_x3 = st.columns([4.2, 0.9, 0.9])
+            sel_xtb = c_x1.multiselect("Din Portofoliu XTB", options=disponibile_xtb, placeholder="Alege din Portofoliu XTB...", label_visibility="collapsed")
+            if c_x2.button("➕", key="rec_add_xtb", help="Adaugă selectate din XTB") and sel_xtb:
+                for c in sel_xtb:
+                    sym, isin_g = rezolva_tiker_si_isin(c)
+                    if sym and not any(x["Tiker"] == sym for x in lista_rec):
+                        lista_rec.append({"Tiker": sym, "ISIN": isin_g})
+                gh_save(FIS_REC, pd.DataFrame(lista_rec), sha_rec)
+                st.cache_data.clear()
+                st.rerun()
+            if c_x3.button("➖", key="rec_rem_xtb", help="Scoate selectate din listă") and sel_xtb:
+                lista_noua = [x for x in lista_rec if x["Tiker"] not in set(sel_xtb)]
+                gh_save(FIS_REC, pd.DataFrame(lista_noua), sha_rec)
+                st.cache_data.clear()
+                st.rerun()
+
+            # 2. Introducere manuala + butoane + si -
+            c_m1, c_m2, c_m3 = st.columns([4.2, 0.9, 0.9])
+            nou_man = c_m1.text_input("Manual", placeholder="Introdu tiker (ex: AAPL, NVDA...)", label_visibility="collapsed")
+            if c_m2.button("➕", key="rec_add_man", help="Adaugă tiker manual") and nou_man.strip():
+                bucati = [b.strip() for b in nou_man.replace("\n", ",").replace(";", ",").split(",") if b.strip()]
+                adaugat = False
+                for b in bucati:
+                    sym, isin_g = rezolva_tiker_si_isin(b)
+                    if sym and not any(x["Tiker"] == sym for x in lista_rec):
+                        lista_rec.append({"Tiker": sym, "ISIN": isin_g})
+                        adaugat = True
+                if adaugat:
+                    gh_save(FIS_REC, pd.DataFrame(lista_rec), sha_rec)
+                    st.cache_data.clear()
+                    st.rerun()
+            if c_m3.button("➖", key="rec_rem_man", help="Șterge tiker scris manual") and nou_man.strip():
+                de_scos = {yf_sym(b.strip()) for b in nou_man.replace("\n", ",").replace(";", ",").split(",") if b.strip()}
+                lista_noua = [x for x in lista_rec if x["Tiker"] not in de_scos]
+                if len(lista_noua) != len(lista_rec):
                     gh_save(FIS_REC, pd.DataFrame(lista_noua), sha_rec)
                     st.cache_data.clear()
                     st.rerun()
 
+            # 3. Selectie multipla pentru stergere din Recomandat XTB
+            c_d1, c_d2 = st.columns([5.1, 0.9])
+            de_sters = c_d1.multiselect("Elimină", options=existing_syms, placeholder="Selectează tikerele pe care vrei să le scoți...", label_visibility="collapsed")
+            if c_d2.button("➖", key="rec_del_multi", help="Elimină tikerele selectate") and de_sters:
+                lista_noua = [x for x in lista_rec if x["Tiker"] not in set(de_sters)]
+                gh_save(FIS_REC, pd.DataFrame(lista_noua), sha_rec)
+                st.cache_data.clear()
+                st.rerun()
+
+    if cols_t[6].button("🔄 Refresh", key="rec_ref_top", type="secondary"):
+        st.cache_data.clear()
+        st.rerun()
+
+    sub_act = st.session_state["rec_subtab"]
     if not sub_act:
         st.caption("Selectează o categorie de mai sus (**☆ Portofoliu**, **☆ Acțiuni**, **☆ ETF**, **☆ Crypto** sau **☆ XTB Scan**) pentru a încărca analiza.")
         return
 
     if sub_act != "XTB Scan":
-        df_rec, sha_rec = gh_get(FIS_REC)
-        lista_rec = []
-        if not df_rec.empty and "Tiker" in df_rec.columns:
-            for _, r in df_rec.iterrows():
-                t = str(r.get("Tiker", "")).strip()
-                if t and t.lower() != "nan":
-                    isin_v = str(r.get("ISIN", "")).strip()
-                    lista_rec.append({"Tiker": t, "ISIN": "" if isin_v in ("-", "None", "nan") else isin_v})
-
         if not lista_rec:
             st.info("Lista ta este goală. Apasă pe **☆ Adaugă / Șterge** de mai sus pentru a adăuga tickere.")
             return
