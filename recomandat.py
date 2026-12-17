@@ -67,32 +67,33 @@ def render_recomandat(HR=None):
     # CSS: Butoane sub-tab ca text curat fara chenar, cu steluta galbena cand sunt active
     st.markdown("""
         <style>
-        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button {
+        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button {
             background: transparent !important;
+            background-color: transparent !important;
             border: none !important;
             box-shadow: none !important;
             color: #94a3b8 !important;
             font-size: 0.93rem !important;
             font-weight: 500 !important;
-            padding: 0.15rem 0.3rem !important;
+            padding: 0.15rem 0.25rem !important;
             min-height: 0 !important;
             height: auto !important;
         }
-        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button:hover {
+        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button:hover {
             color: #f8fafc !important;
+            background: transparent !important;
         }
-        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button[kind="primary"],
-        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button[kind="primary"] p {
+        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button[kind="primary"],
+        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button[kind="primary"] p {
             color: #fbbf24 !important;
             font-weight: 700 !important;
         }
-        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] div[data-testid="stPopover"] svg {
+        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] div[data-testid="stPopover"] svg {
             display: none !important;
         }
         </style>
         <div class="rec-sub-row" style="display:none"></div>
     """, unsafe_allow_html=True)
-
     # Extragem portofoliul XTB si lista salvata inainte de randarea popover-ului
     pondere_map = {}
     xtb_owned_list = []
