@@ -145,32 +145,62 @@ def fx_ist(m, dt_s):
     except Exception: pass
     return {"USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}.get(m, 1.0)
 
-def _extrage_div_anual(tk, inf: dict) -> float:
+def _extrage_div_anual(sym: str, tk, inf: dict, p_ref: float, mon: str) -> float:
     div_val = float(inf.get("dividendRate") or inf.get("trailingAnnualDividendRate") or 0.0)
-    if div_val > 0:
-        return div_val
-    try:
-        divs = tk.dividends
-        if divs is not None and not divs.empty:
-            cutoff = pd.Timestamp.now(tz=divs.index.tz) - pd.Timedelta(days=365) if getattr(divs.index, "tz", None) else pd.Timestamp.now() - pd.Timedelta(days=365)
-            recent = divs[divs.index >= cutoff]
-            if not recent.empty:
-                return float(recent.sum())
-    except Exception:
-        pass
-    return 0.0
+
+    if div_val <= 0 and p_ref > 0:
+        dy = float(inf.get("dividendYield") or inf.get("trailingAnnualDividendYield") or 0.0)
+        if dy > 0:
+            div_val = p_ref * (dy / 100.0 if dy > 0.5 else dy)
+
+    if div_val <= 0:
+        try:
+            divs = tk.dividends
+            if divs is not None and not divs.empty:
+                cutoff = pd.Timestamp.now(tz=divs.index.tz) - pd.Timedelta(days=366) if getattr(divs.index, "tz", None) else pd.Timestamp.now() - pd.Timedelta(days=366)
+                ultimul_an = divs[divs.index >= cutoff]
+                if not ultimul_an.empty:
+                    div_val = float(ultimul_an.sum())
+        except Exception:
+            pass
+
+    if (mon == "GBp" or sym.upper().endswith(".L")) and sym.upper() not in USD_UK_SET:
+        if p_ref > 100 and div_val > 2:
+            div_val /= 100.0
+
+    if div_val <= 0:
+        try:
+            s_up = sym.upper()
+            sc_map = {".DE": ("XETR", "germany"), ".L": ("LSE", "uk"), ".PA": ("EURONEXT", "france"), ".MC": ("BME", "spain"), ".MI": ("MIL", "italy")}
+            ext = next((k for k in sc_map if s_up.endswith(k)), None)
+            tickers, scanner = ([f"{sc_map[ext][0]}:{s_up[:-len(ext)]}"], sc_map[ext][1]) if ext else ([f"NYSE:{s_up}", f"NASDAQ:{s_up}", f"AMEX:{s_up}"], "america")
+            u = "https://" + ".".join(["scanner", "tradingview", "com"]) + f"/{scanner}/scan"
+            r = requests.post(u, json={"symbols": {"tickers": tickers}, "columns": ["dividends_per_share_fq", "dividends_yield_current", "close"]}, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
+            if r.status_code == 200 and r.json().get("data"):
+                d = r.json()["data"][0].get("d", [])
+                dps = float(d[0] or 0.0)
+                dy_tv = float(d[1] or 0.0)
+                cl_tv = float(d[2] or p_ref or 0.0)
+                if dps > 0:
+                    div_val = dps
+                elif dy_tv > 0 and cl_tv > 0:
+                    div_val = cl_tv * (dy_tv / 100.0)
+        except Exception:
+            pass
+
+    return round(div_val, 4)
 
 @st.cache_data(ttl=86400)
 def _meta_simbol_24h(sym: str) -> dict:
     try:
         tk = yf.Ticker(sym)
         inf = tk.info or {}
-        return {
-            "nume": inf.get("longName") or inf.get("shortName") or sym,
-            "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"),
-            "mon": str(inf.get("currency") or ""),
-            "div": _extrage_div_anual(tk, inf),
-        }
+        nume = inf.get("longName") or inf.get("shortName") or sym
+        sec = inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni")
+        mon = str(inf.get("currency") or "")
+        p_ref = float(inf.get("currentPrice") or inf.get("regularMarketPrice") or inf.get("previousClose") or 0.0)
+        div_val = _extrage_div_anual(sym, tk, inf, p_ref, mon)
+        return {"nume": nume, "sec": sec, "mon": mon, "div": div_val}
     except Exception:
         return {"nume": sym, "sec": "Acțiuni", "mon": "", "div": 0.0}
 
