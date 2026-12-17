@@ -371,16 +371,7 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
         c_act = th["c1"]
         c_etf = th["c3"]
         c_cry = "#A855F7"
-        st.markdown(
-            f"<div class='hud-title' style='display:flex;justify-content:space-between;align-items:center;'>"
-            f"<span>📊 Ponderea Activelor (%)</span>"
-            f"<span style='font-size:11px;font-weight:600;letter-spacing:0.3px;'>"
-            f"<span style='color:{c_act};'>●</span> Acțiuni &nbsp;&nbsp;"
-            f"<span style='color:{c_etf};'>●</span> ETF &nbsp;&nbsp;"
-            f"<span style='color:{c_cry};'>●</span> Crypto"
-            f"</span></div>",
-            unsafe_allow_html=True,
-        )
+        st.markdown("<div class='hud-title'>📊 Ponderea Activelor (%)</div>", unsafe_allow_html=True)
         if not dg.empty:
             dg_pond = dg.sort_values("Pondere (%)", ascending=False)
             bars_p = (
@@ -392,7 +383,15 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
                     color=alt.Color(
                         "Tip:N",
                         scale=alt.Scale(domain=["Acțiuni", "ETF", "Crypto"], range=[c_act, c_etf, c_cry]),
-                        legend=None,
+                        legend=alt.Legend(
+                            orient="bottom-right",
+                            title=None,
+                            fillColor="rgba(6, 9, 17, 0.85)",
+                            strokeColor=grid_c,
+                            padding=6,
+                            cornerRadius=4,
+                            labelFontSize=11,
+                        ),
                     ),
                     tooltip=[
                         alt.Tooltip("Tiker:N"),
