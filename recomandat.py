@@ -106,47 +106,40 @@ def render_recomandat(hr=""):
 
     with cols_nav[5]:
         with st.popover("☆ Adaugă / Șterge"):
-            c_x1, c_x2, c_x3 = st.columns([4.2, 0.9, 0.9])
-            sel_xtb = c_x1.multiselect("Din Portofoliu XTB", options=disponibile_xtb, placeholder="Alege din Portofoliu XTB...", label_visibility="collapsed")
-            if c_x2.button("➕", key="rec_add_xtb", help="Adaugă selectate din XTB") and sel_xtb:
-                for c in sel_xtb:
-                    sym, isin_g = rezolva_tiker_si_isin(c)
-                    if sym and not any(x["Tiker"] == sym for x in lista_rec):
-                        lista_rec.append({"Tiker": sym, "ISIN": isin_g})
-                gh_save(FIS_REC, pd.DataFrame(lista_rec), sha_rec)
-                st.cache_data.clear()
-                st.rerun()
-            if c_x3.button("➖", key="rec_rem_xtb", help="Scoate selectate din listă") and sel_xtb:
-                lista_noua = [x for x in lista_rec if x["Tiker"] not in set(sel_xtb)]
-                gh_save(FIS_REC, pd.DataFrame(lista_noua), sha_rec)
-                st.cache_data.clear()
-                st.rerun()
-
-            c_m1, c_m2, c_m3 = st.columns([4.2, 0.9, 0.9])
-            nou_man = c_m1.text_input("Manual", placeholder="Introdu tiker (ex: AAPL, NVDA...)", label_visibility="collapsed")
-            if c_m2.button("➕", key="rec_add_man", help="Adaugă tiker manual") and nou_man.strip():
-                bucati = [b.strip() for b in nou_man.replace("\n", ",").replace(";", ",").split(",") if b.strip()]
+            # 1. O singura casuta (selectezi din Portofoliu XTB SAU scrii tiker nou) + buton +
+            c_a1, c_a2 = st.columns([5.0, 1.0])
+            de_adaugat = c_a1.multiselect(
+                "Adaugă",
+                options=disponibile_xtb,
+                placeholder="Alege din Portofoliu XTB sau scrie tiker nou...",
+                accept_new_options=True,
+                label_visibility="collapsed",
+            )
+            if c_a2.button("➕", key="rec_add_unified", help="Adaugă în listă") and de_adaugat:
                 adaugat = False
-                for b in bucati:
-                    sym, isin_g = rezolva_tiker_si_isin(b)
-                    if sym and not any(x["Tiker"] == sym for x in lista_rec):
-                        lista_rec.append({"Tiker": sym, "ISIN": isin_g})
-                        adaugat = True
+                for item in de_adaugat:
+                    for b in str(item).replace("\n", ",").replace(";", ",").split(","):
+                        b_clean = b.strip()
+                        if not b_clean:
+                            continue
+                        sym, isin_g = rezolva_tiker_si_isin(b_clean)
+                        if sym and not any(x["Tiker"] == sym for x in lista_rec):
+                            lista_rec.append({"Tiker": sym, "ISIN": isin_g})
+                            adaugat = True
                 if adaugat:
                     gh_save(FIS_REC, pd.DataFrame(lista_rec), sha_rec)
                     st.cache_data.clear()
                     st.rerun()
-            if c_m3.button("➖", key="rec_rem_man", help="Șterge tiker scris manual") and nou_man.strip():
-                de_scos = {yf_sym(b.strip()) for b in nou_man.replace("\n", ",").replace(";", ",").split(",") if b.strip()}
-                lista_noua = [x for x in lista_rec if x["Tiker"] not in de_scos]
-                if len(lista_noua) != len(lista_rec):
-                    gh_save(FIS_REC, pd.DataFrame(lista_noua), sha_rec)
-                    st.cache_data.clear()
-                    st.rerun()
 
-            c_d1, c_d2 = st.columns([5.1, 0.9])
-            de_sters = c_d1.multiselect("Elimină", options=existing_syms, placeholder="Selectează tikerele pe care vrei să le scoți...", label_visibility="collapsed")
-            if c_d2.button("➖", key="rec_del_multi", help="Elimină tikerele selectate") and de_sters:
+            # 2. O singura casuta pentru stergere din Recomandat XTB + buton -
+            c_d1, c_d2 = st.columns([5.0, 1.0])
+            de_sters = c_d1.multiselect(
+                "Șterge",
+                options=existing_syms,
+                placeholder="Selectează tikerele de șters...",
+                label_visibility="collapsed",
+            )
+            if c_d2.button("➖", key="rec_del_unified", help="Șterge selectate") and de_sters:
                 lista_noua = [x for x in lista_rec if x["Tiker"] not in set(de_sters)]
                 gh_save(FIS_REC, pd.DataFrame(lista_noua), sha_rec)
                 st.cache_data.clear()
