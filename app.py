@@ -128,7 +128,7 @@ def toggle(k):
         for x in ("b1", "b2", "b3"):
             if x != k: st.session_state[x] = False
 
-for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", None), ("kr_tab", None), ("watchlist", list()), ("rec_selected_tickers", None)]:
+for k, v in [("imp", False), ("err", False), ("msg", list()), ("b1", False), ("b2", False), ("b3", False), ("xtb_tab", None), ("kr_tab", None), ("watchlist", list()), ("rec_selected_tickers", None), ("active_export_df", None), ("active_export_name", "")]:
     st.session_state.setdefault(k, v)
 
 header_live()
@@ -159,8 +159,14 @@ if st.session_state.msg:
 
 HR = f"<hr style='border:none;border-top:1px solid {th['c1']}55;margin:8px 0 12px 0;'>"
 
-render_import()
+slot_import = st.container()
+st.session_state["active_export_df"] = None
+st.session_state["active_export_name"] = ""
+
 if st.session_state.b1: render_xtb(HR)
 elif st.session_state.b2: render_kraken(HR)
 elif st.session_state.b3: render_recomandat(HR)
 else: render_acasa(HR)
+
+with slot_import:
+    render_import()
