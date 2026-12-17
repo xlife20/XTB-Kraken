@@ -1,7 +1,8 @@
 import re
 from concurrent.futures import ThreadPoolExecutor
 import feedparser, pandas as pd, requests, streamlit as st, yfinance as yf
-from utils import gh_get, gh_save, yf_sym, calc_tehnic_baza, stil_tabel, analiza_unificata_activ, USD_UK_SET
+from utils import gh_get, gh_save, yf_sym, stil_tabel, USD_UK_SET
+from motor_analiza import analiza_unificata_100 as analiza_unificata_activ, istoric_batch_100 as _istoric_batch_2y
 
 FIS_URM = "urmareste.csv"
 
