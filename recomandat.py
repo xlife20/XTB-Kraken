@@ -62,7 +62,7 @@ def _ruleaza_xtb_scan(tikere_tuple: tuple, port_syms_tuple: tuple) -> list:
     with ThreadPoolExecutor(max_workers=6) as ex:
         return [r for r in ex.map(_proc, tikere_tuple) if r is not None]
 
-def render_recomandat():
+def render_recomandat(HR=None):
     tabs_rec = ["☆ Portofoliu", "☆ Acțiuni", "☆ ETF", "☆ Crypto", "☆ XTB Scan"]
     if "rec_subtab" not in st.session_state or st.session_state["rec_subtab"] not in tabs_rec:
         st.session_state["rec_subtab"] = tabs_rec[0]
