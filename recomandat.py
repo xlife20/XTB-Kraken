@@ -93,10 +93,36 @@ def render_recomandat(HR=None):
     existing_syms = [x["Tiker"] for x in lista_rec]
     disponibile_xtb = [s for s in xtb_owned_list if s not in existing_syms]
 
-    c_rad, c_pop, c_ref, _ = st.columns([4.8, 1.5, 1.0, 2.7])
+    st.markdown("""
+        <style>
+        div[data-testid="stRadio"] > div[role="radiogroup"] > label > div:first-child {
+            display: none !important;
+        }
+        div[data-testid="stRadio"] > div[role="radiogroup"] > label p {
+            font-size: 0.94rem !important;
+            color: #94a3b8 !important;
+            font-weight: 500 !important;
+            cursor: pointer !important;
+        }
+        div[data-testid="stRadio"] > div[role="radiogroup"] > label:has(input:checked) p {
+            color: #fbbf24 !important;
+            font-weight: 700 !important;
+        }
+        </style>
+    """, unsafe_allow_html=True)
+
+    c_rad, c_pop, c_ref, _ = st.columns([5.2, 1.5, 1.0, 2.3])
     with c_rad:
         idx_curent = tabs_rec.index(st.session_state["rec_subtab"]) if st.session_state["rec_subtab"] in tabs_rec else None
-        ales = st.radio("Subtab Recomandat", tabs_rec, index=idx_curent, horizontal=True, label_visibility="collapsed", key="rec_radio_nav")
+        ales = st.radio(
+            "Subtab Recomandat",
+            tabs_rec,
+            index=idx_curent,
+            horizontal=True,
+            label_visibility="collapsed",
+            key="rec_radio_nav",
+            format_func=lambda x: f"★ {x}" if st.session_state.get("rec_subtab") == x else f"☆ {x}",
+        )
         if ales != st.session_state["rec_subtab"]:
             st.session_state["rec_subtab"] = ales
             st.rerun()
