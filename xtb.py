@@ -85,10 +85,7 @@ def tbl_xtb(df):
             p_afisat = dl["p"]
 
         dv = max(0.0, divs.get(ss.upper(), 0.0))
-        div_ps = float(dl.get("div") or 0.0)
-        da = act * div_ps * fx.get(dl["mon"], 1.0)
-        div_pct_val = (da / pia * 100.0) if (pia > 0 and da > 0) else 0.0
-        yoc_pct_val = (da / inv * 100.0) if (inv > 0 and da > 0) else 0.0
+        da = act * dl["div"] * fx.get(dl["mon"], 1.0)
         prof = pia - inv
 
         rows.append({
@@ -105,8 +102,8 @@ def tbl_xtb(df):
             "Valoare piață": round(pia, 2),
             "Divid.": round(dv, 2),
             "Divid. / an (Est.)": round(da, 2),
-            "Div. %": f"{div_pct_val:.2f}%",
-            "YoC %": f"{yoc_pct_val:.2f}%",
+            "Div. %": f"{(dl['div']/p_afisat*100):.2f}%" if p_afisat and dl["div"] else "",
+            "YoC %": f"{(dl['div']/pm*100):.2f}%" if pm and dl["div"] else "",
             "Profit / Pierdere": round(prof, 2),
             "Rand. %": f"{(prof/inv*100):+.2f}%" if inv else "+0.00%",
             "_r": pia
@@ -161,7 +158,11 @@ def fil_xtb(df_raw, tab):
     if tab in ("Active crypto", "ETC", "ETF", "Acțiuni"): return t[{"Active crypto": cry, "ETC": etc, "ETF": etf, "Acțiuni": ~cry & ~etc & ~etf}[tab]].reset_index(drop=True)
     if tab == "Plan Investitii" and not op.empty and c_tk:
         c_pr = "Product" if "Product" in op.columns else next((c for c in op.columns if "comment" in str(c).lower() or "plan" in str(c).lower()), None)
-        return t[t["Tiker"].isin({yf_sym(str(r[c_tk]).strip()) for _, r in op.iterrows() if "plan" in str(r.get(c_pr, "")).lower()})].reset_index(drop=True) if c_pr else t.iloc[0:0]
+        if not c_pr:
+            return t.iloc[0:0]
+        df_plan = t[t["Tiker"].isin({yf_sym(str(r[c_tk]).strip()) for _, r in op.iterrows() if "plan" in str(r.get(c_pr, "")).lower()})].reset_index(drop=True)
+        cols_de_scos = [c for c in ("Divid.", "Divid. / an (Est.)", "Div. %", "YoC %") if c in df_plan.columns]
+        return df_plan.drop(columns=cols_de_scos)
     return t
 
 @st.fragment
@@ -230,4 +231,10 @@ def render_xtb(hr):
             if cur_t == "Dividente" and not dx.empty:
                 zona_dividente(*tbl_div(dx))
             elif not dx.empty:
-                st.dataframe(stil_tabel(fil_xtb(dx, cur_t)), use_container_width=True, hide_index=True)
+                col_cfg = {"Tiker": st.column_config.TextColumn("Tiker", pinned=True)} if cur_t == "Plan Investitii" else None
+                st.dataframe(
+                    stil_tabel(fil_xtb(dx, cur_t)),
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config=col_cfg
+                )
