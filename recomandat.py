@@ -1,8 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
 import pandas as pd, streamlit as st
-from utils import gh_get, gh_save, yf_sym, preload_info_live, get_portofoliu_combinat, get_xtb_curat, clasifica_activ, analiza_unificata_activ
+from utils import gh_get, gh_save, yf_sym, preload_info_live, get_portofoliu_combinat, get_xtb_curat, clasifica_activ
 from xtb import open_xtb
-from urmareste import rezolva_tiker_si_isin, _istoric_batch_2y
+from urmareste import rezolva_tiker_si_isin
+from motor_analiza import analiza_unificata_100 as analiza_unificata_activ, istoric_batch_100 as _istoric_batch_2y
 from ui_components import get_active_theme
 
 FIS_REC = "recomandat_sel.csv"
