@@ -108,16 +108,32 @@ def importa(fisiere):
     return ok_all, msgs
 
 def _get_tabel_pagina_curenta():
-    from xtb import tbl_xtb
-    from kraken import tbl_kraken
+    df_act = st.session_state.get("active_export_df")
+    nm_act = st.session_state.get("active_export_name")
+    if df_act is not None and not df_act.empty and nm_act:
+        return df_act, nm_act
+
+    from xtb import fil_xtb, tbl_div
+    from kraken import tbl_kraken, tbl_kraken_dep
     if st.session_state.get("b1"):
-        return tbl_xtb(get_xtb_curat()), "Portofoliu_XTB"
+        sub = st.session_state.get("xtb_tab") or "Active Totale"
+        dx = get_xtb_curat()
+        if sub == "Dividente":
+            return tbl_div(dx)[0], "XTB_Dividente"
+        return fil_xtb(dx, sub), f"XTB_{sub.replace(' ', '_')}"
     if st.session_state.get("b2"):
-        return tbl_kraken(get_kraken_curat()), "Portofoliu_Kraken"
+        sub_k = st.session_state.get("kr_tab") or "Portofoliu"
+        dk = get_kraken_curat()
+        if sub_k == "Depunere":
+            return tbl_kraken_dep(dk), "Kraken_Depunere"
+        tk_df = tbl_kraken(dk)
+        if sub_k != "Portofoliu" and not tk_df.empty and "Tiker" in tk_df.columns:
+            tk_df = tk_df[tk_df["Tiker"] == sub_k].reset_index(drop=True)
+        return tk_df, f"Kraken_{sub_k.replace('-', '_')}"
     if st.session_state.get("b3"):
         df_rec = st.session_state.get("export_rec_df")
         if df_rec is not None and not df_rec.empty:
-            return df_rec, "Recomandat_XTB"
+            return df_rec, "Recomandat_XTB_Portofoliu"
         comb = get_portofoliu_combinat()
         return (comb[comb["Platformă"] == "XTB"] if not comb.empty else pd.DataFrame()), "Recomandat_XTB"
     return get_portofoliu_combinat(), "Portofoliu_Total_Acasa"
