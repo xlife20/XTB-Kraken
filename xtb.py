@@ -231,6 +231,3 @@ def render_xtb(hr):
                 zona_dividente(*tbl_div(dx))
             elif not dx.empty:
                 st.dataframe(stil_tabel(fil_xtb(dx, cur_t)), use_container_width=True, hide_index=True)
-```[cite: 13]
-
-După ce salvezi și `utils.py` și `xtb.py`, apasă **🔄 Refresh Prețuri Live** din meniul `⚙️` ca să se golească cache-ul vechi și să se recalculeze valorile.
