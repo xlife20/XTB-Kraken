@@ -12,13 +12,13 @@ REIT_BDC_UNIV = {"O", "VICI", "ARE", "MPW", "GLAD", "MAIN", "ARCC", "STAG", "PLD
 
 @st.cache_data(ttl=300)
 def gh_get(f):
-    r = requests.get(URL + f, headers=HDR)
+    r = requests.get(URL + f, headers=HDR, timeout=10)
     return (pd.read_csv(io.StringIO(base64.b64decode(r.json()["content"]).decode())), r.json()["sha"]) if r.status_code == 200 else (pd.DataFrame(), None)
 
 def gh_save(f, df, sha=None):
     p = {"message": f"Update {f}", "content": base64.b64encode(df.to_csv(index=False).encode()).decode()}
     if sha: p["sha"] = sha
-    return requests.put(URL + f, json=p, headers=HDR).status_code in (200, 201)
+    return requests.put(URL + f, json=p, headers=HDR, timeout=10).status_code in (200, 201)
 
 def num(s):
     return pd.to_numeric(s.astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
@@ -112,6 +112,7 @@ def calc_tehnic_baza(close: pd.Series, high: pd.Series = None, low: pd.Series = 
         "atr_pct": atr_pct, "pos_52": pos_52,
         "mdd_pct": mdd_pct, "sharpe": sharpe, "ret_3m": ret_3m
     }
+
 @st.cache_data(ttl=300)
 def fx_live():
     c = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}
@@ -144,6 +145,21 @@ def fx_ist(m, dt_s):
     except Exception: pass
     return {"USD": 0.92, "GBP": 1.17, "CHF": 1.06, "PLN": 0.23}.get(m, 1.0)
 
+def _extrage_div_anual(tk, inf: dict) -> float:
+    div_val = float(inf.get("dividendRate") or inf.get("trailingAnnualDividendRate") or 0.0)
+    if div_val > 0:
+        return div_val
+    try:
+        divs = tk.dividends
+        if divs is not None and not divs.empty:
+            cutoff = pd.Timestamp.now(tz=divs.index.tz) - pd.Timedelta(days=365) if getattr(divs.index, "tz", None) else pd.Timestamp.now() - pd.Timedelta(days=365)
+            recent = divs[divs.index >= cutoff]
+            if not recent.empty:
+                return float(recent.sum())
+    except Exception:
+        pass
+    return 0.0
+
 @st.cache_data(ttl=86400)
 def _meta_simbol_24h(sym: str) -> dict:
     try:
@@ -153,7 +169,7 @@ def _meta_simbol_24h(sym: str) -> dict:
             "nume": inf.get("longName") or inf.get("shortName") or sym,
             "sec": inf.get("sector") or ("ETF" if inf.get("quoteType") == "ETF" else "Acțiuni"),
             "mon": str(inf.get("currency") or ""),
-            "div": float(inf.get("dividendRate") or 0.0),
+            "div": _extrage_div_anual(tk, inf),
         }
     except Exception:
         return {"nume": sym, "sec": "Acțiuni", "mon": "", "div": 0.0}
@@ -201,12 +217,15 @@ def preload_info_live(syms_list: list) -> dict:
         cl, hi, lo = df_c["Close"], df_c["High"], df_c["Low"]
         p = float(cl.iloc[-1])
         meta = metas.get(sym, {"nume": sym, "sec": "Acțiuni", "mon": "", "div": 0.0})
+        div_ps = float(meta.get("div") or 0.0)
         if sym.upper() in USD_UK_SET:
             m = "USD"
         else:
             m = meta["mon"] or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD"))
             if m == "GBp" or (sym.endswith(".L") and p > 100):
                 p /= 100.0
+                if div_ps > 0:
+                    div_ps /= 100.0
                 cl, hi, lo = cl / 100.0, hi / 100.0, lo / 100.0
                 m = "GBP"
         teh = calc_tehnic_baza(cl, hi, lo)
@@ -215,7 +234,7 @@ def preload_info_live(syms_list: list) -> dict:
             "rsi": teh["rsi"] if len(cl) >= 15 else None,
             "sma50": teh["sma50_pct"], "sma": teh["sma_pct"],
             "macd_txt": teh["macd_txt"], "atr_pct": teh["atr_pct"],
-            "pos_52": teh["pos_52"], "div": meta["div"],
+            "pos_52": teh["pos_52"], "div": div_ps,
         }
     return rez
 
@@ -232,18 +251,22 @@ def info_live(sym):
         p = float(getattr(tk.fast_info, "last_price", None) or cl.iloc[-1])
         cl_l = pd.concat([cl.iloc[:-1], pd.Series([p], index=[cl.index[-1]])])
         meta = _meta_simbol_24h(sym)
+        div_ps = float(meta.get("div") or 0.0)
         if sym.upper() in USD_UK_SET: m = "USD"
         else:
             m = meta["mon"] or ("GBP" if sym.endswith(".L") else ("EUR" if "." in sym else "USD"))
             if m == "GBp" or (sym.endswith(".L") and p > 100):
-                p /= 100.0; cl_l /= 100.0; hi /= 100.0; lo /= 100.0; m = "GBP"
+                p /= 100.0
+                if div_ps > 0:
+                    div_ps /= 100.0
+                cl_l /= 100.0; hi /= 100.0; lo /= 100.0; m = "GBP"
         teh = calc_tehnic_baza(cl_l, hi, lo)
         return {
             "nume": meta["nume"], "sec": meta["sec"], "mon": m.upper(), "p": p,
             "rsi": teh["rsi"] if len(cl_l) >= 15 else None,
             "sma50": teh["sma50_pct"], "sma": teh["sma_pct"],
             "macd_txt": teh["macd_txt"], "atr_pct": teh["atr_pct"],
-            "pos_52": teh["pos_52"], "div": meta["div"],
+            "pos_52": teh["pos_52"], "div": div_ps,
         }
     except Exception:
         return None
@@ -278,6 +301,8 @@ def stil_tabel(df):
                 elif nume in ("Profit / Pierdere", "Rand. %", "Potențial %", "Marjă DCF %", "Brut (€)", "Impozit (€)", "Net (€)") and v_num is not None:
                     if v_num < 0: color, weight = th["c2"], "700"
                     elif v_num > 0: color, weight = th["c3"], "700"
+                elif nume in ("Div. %", "YoC %") and v_num is not None and v_num > 0:
+                    color, weight = th["c3"], "700"
                 elif nume == "Piotroski" and v_num is not None:
                     weight = "700"
                     color = th["c3"] if v_num >= 7 else (th["c1"] if v_num >= 5 else th["c2"])
@@ -296,6 +321,7 @@ def stil_tabel(df):
         if c == "RSI (14)": fmt[c] = lambda x: f"{x:.1f}" if isinstance(x, (int, float)) and pd.notna(x) else (str(x) if pd.notna(x) else "—")
         elif c in ("P/E", "Fwd P/E", "Țintă 12L", "Val. DCF"): fmt[c] = lambda x: f"{float(x):.2f}" if isinstance(x, (int, float)) and pd.notna(x) else "—"
         elif c in ("Valoare investită", "Valoare piață", "Profit / Pierdere", "Divid.", "Divid. / an (Est.)", "Taxă (€)", "Total (€)", "Valoare (€)", "Brut (€)", "Impozit (€)", "Net (€)"): fmt[c] = lambda x: f"{x:.2f}" if isinstance(x, (int, float)) and pd.notna(x) else str(x)
+        elif c in ("Div. %", "YoC %"): fmt[c] = lambda x: (f"{x:.2f}%" if isinstance(x, (int, float)) and pd.notna(x) else (str(x) if pd.notna(x) and str(x).strip() else "0.00%"))
         elif c in ("Preț mediu", "Preț curent", "Preț (€)"): fmt[c] = lambda x: (f"{x:.4f}" if x < 5 else f"{x:.2f}") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
         elif c in ("Acțiuni", "Recomp. Earn"): fmt[c] = lambda x: f"{x:.4f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
         elif c in ("Cantit.", "Cantitate"): fmt[c] = lambda x: f"{x:.6f}".rstrip("0").rstrip(".") if isinstance(x, (int, float)) and pd.notna(x) else str(x)
