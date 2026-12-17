@@ -67,30 +67,30 @@ def render_recomandat(HR=None):
     # CSS: Butoane sub-tab ca text curat fara chenar, cu steluta galbena cand sunt active
     st.markdown("""
         <style>
-        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) button,
-        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) div[data-testid="stPopover"] > button {
+        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button {
             background: transparent !important;
             border: none !important;
             box-shadow: none !important;
             color: #94a3b8 !important;
-            font-size: 0.92rem !important;
+            font-size: 0.93rem !important;
             font-weight: 500 !important;
-            padding: 0.2rem 0.35rem !important;
-            white-space: nowrap !important;
+            padding: 0.15rem 0.3rem !important;
             min-height: 0 !important;
+            height: auto !important;
         }
-        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) button:hover,
-        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) div[data-testid="stPopover"] > button:hover {
+        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button:hover {
             color: #f8fafc !important;
         }
-        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) button[kind="primary"] {
+        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button[kind="primary"],
+        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button[kind="primary"] p {
             color: #fbbf24 !important;
             font-weight: 700 !important;
         }
-        div[data-testid="stHorizontalBlock"]:has(button[key*="rec_tab_"]) div[data-testid="stPopover"] svg {
+        div:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] div[data-testid="stPopover"] svg {
             display: none !important;
         }
         </style>
+        <div class="rec-sub-row" style="display:none"></div>
     """, unsafe_allow_html=True)
 
     # Extragem portofoliul XTB si lista salvata inainte de randarea popover-ului
