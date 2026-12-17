@@ -1,10 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import pandas as pd, streamlit as st
-from utils import gh_get, gh_save, yf_sym, stil_tabel, get_portofoliu_combinat
-from urmareste import rezolva_tiker_si_isin, _render_fisa_10_capitole, _populeaza_isin_batch
+from utils import yf_sym, stil_tabel, get_portofoliu_combinat
+from urmareste import rezolva_tiker_si_isin, _render_fisa_10_capitole
 from motor_analiza import analiza_unificata_100 as analiza_unificata_activ, istoric_batch_100 as _istoric_batch_2y
-
-FIS_REC = "recomandat_sel.csv"
 
 XTB_SCAN_UNIV = [
     "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "AVGO", "UNH", "LLY", "JNJ",
@@ -66,12 +64,43 @@ def render_recomandat(HR=None):
     if "rec_subtab" not in st.session_state or st.session_state["rec_subtab"] not in tabs_rec:
         st.session_state["rec_subtab"] = tabs_rec[0]
 
-    if callable(HR):
-        HR(tabs_rec, "rec_subtab")
+    if "rec_lista_manuala" not in st.session_state:
+        st.session_state["rec_lista_manuala"] = []
+
+    st.markdown("""
+        <style>
+        div[data-testid="stHorizontalBlock"]:has(.rec-subtab-flag) button {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: #cbd5e1 !important;
+            font-size: 0.92rem !important;
+            font-weight: 500 !important;
+            padding: 0.25rem 0.5rem !important;
+        }
+        div[data-testid="stHorizontalBlock"]:has(.rec-subtab-flag) button:hover {
+            color: #38bdf8 !important;
+        }
+        div[data-testid="stHorizontalBlock"]:has(.rec-subtab-flag) button[kind="primary"] {
+            color: #38bdf8 !important;
+            font-weight: 700 !important;
+        }
+        </style>
+    """, unsafe_allow_html=True)
+
+    cols_t = st.columns([1.2, 1.2, 1.0, 1.1, 1.3, 4.2])
+    for i, t_name in enumerate(tabs_rec):
+        is_sel = (st.session_state["rec_subtab"] == t_name)
+        lbl = f"★ {t_name}" if is_sel else f"☆ {t_name}"
+        with cols_t[i]:
+            if i == 0:
+                st.markdown('<span class="rec-subtab-flag" style="display:none"></span>', unsafe_allow_html=True)
+            if st.button(lbl, key=f"rec_tab_{i}", type="primary" if is_sel else "secondary"):
+                st.session_state["rec_subtab"] = t_name
+                st.rerun()
 
     sub_act = st.session_state["rec_subtab"]
 
-    # Citim doar ponderea reala din portofoliu (pentru avertisment >20%), fara a adauga active automat
     pondere_map = {}
     df_comb = get_portofoliu_combinat()
     if not df_comb.empty:
@@ -86,14 +115,7 @@ def render_recomandat(HR=None):
                     pass
 
     if sub_act != "XTB Scan":
-        df_rec, sha_rec = gh_get(FIS_REC)
-        lista_rec = []
-        if not df_rec.empty and "Tiker" in df_rec.columns:
-            for _, r in df_rec.iterrows():
-                t = str(r.get("Tiker", "")).strip()
-                if t and t.lower() != "nan":
-                    isin_v = str(r.get("ISIN", "")).strip()
-                    lista_rec.append({"Tiker": t, "ISIN": "" if isin_v in ("-", "None", "nan") else isin_v})
+        lista_rec = st.session_state["rec_lista_manuala"]
 
         if sub_act == "Portofoliu":
             c1, c2, c3, c4 = st.columns([4, 1.2, 1.2, 1.2])
@@ -102,16 +124,13 @@ def render_recomandat(HR=None):
                 sym, isin_g = rezolva_tiker_si_isin(nou)
                 if sym and not any(x["Tiker"] == sym for x in lista_rec):
                     lista_rec.append({"Tiker": sym, "ISIN": isin_g})
-                    gh_save(FIS_REC, pd.DataFrame(lista_rec), sha_rec)
-                    st.cache_data.clear()
+                    st.session_state["rec_lista_manuala"] = lista_rec
                     st.rerun()
 
             sel_del = st.session_state.get("rec_sel_tiker", "")
             if c3.button("🗑️ Șterge", key="rec_del", use_container_width=True, disabled=not sel_del):
-                lista_noua = [x for x in lista_rec if x["Tiker"] != sel_del]
-                gh_save(FIS_REC, pd.DataFrame(lista_noua), sha_rec)
+                st.session_state["rec_lista_manuala"] = [x for x in lista_rec if x["Tiker"] != sel_del]
                 st.session_state["rec_sel_tiker"] = ""
-                st.cache_data.clear()
                 st.rerun()
 
             if c4.button("🔄 Refresh", key="rec_ref", use_container_width=True):
@@ -119,11 +138,8 @@ def render_recomandat(HR=None):
                 st.rerun()
 
         if not lista_rec:
-            st.info("Lista ta este goală. Adaugă manual tickere în tab-ul **☆ Portofoliu**, iar categoriile **Acțiuni**, **ETF** și **Crypto** se vor popula automat.")
+            st.info("Lista este goală. Adaugă manual tickere în tab-ul **☆ Portofoliu**, iar categoriile **Acțiuni**, **ETF** și **Crypto** le vor filtra automat.")
             return
-
-        if _populeaza_isin_batch(lista_rec):
-            gh_save(FIS_REC, pd.DataFrame(lista_rec), sha_rec)
 
         syms = [x["Tiker"] for x in lista_rec]
         hist_map = _istoric_batch_2y(tuple(syms))
