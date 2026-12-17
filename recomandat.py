@@ -5,6 +5,7 @@ from urmareste import rezolva_tiker_si_isin, _render_fisa_10_capitole, _populeaz
 from motor_analiza import analiza_unificata_100 as analiza_unificata_activ, istoric_batch_100 as _istoric_batch_2y
 
 FIS_REC = "recomandat_sel.csv"
+REC_TABS = ["Portofoliu", "Acțiuni", "ETF", "Crypto", "XTB Scan"]
 
 XTB_SCAN_UNIV = [
     "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "AVGO", "UNH", "LLY", "JNJ",
@@ -59,11 +60,10 @@ def _ruleaza_xtb_scan(tikere_tuple: tuple, port_syms_tuple: tuple) -> list:
     with ThreadPoolExecutor(max_workers=6) as ex:
         return [r for r in ex.map(_proc, tikere_tuple) if r is not None]
 
-def render_recomandat(HR=None):
-    tabs_rec = ["Portofoliu", "Acțiuni", "ETF", "Crypto", "XTB Scan"]
-    if "rec_subtab" not in st.session_state:
-        st.session_state["rec_subtab"] = None
+def render_recomandat(hr=""):
+    cur_r = st.session_state.get("rec_subtab")
 
+    # Extragem portofoliul XTB si lista salvata
     pondere_map = {}
     xtb_owned_list = []
     df_comb = get_portofoliu_combinat()
@@ -93,41 +93,18 @@ def render_recomandat(HR=None):
     existing_syms = [x["Tiker"] for x in lista_rec]
     disponibile_xtb = [s for s in xtb_owned_list if s not in existing_syms]
 
-    st.markdown("""
-        <style>
-        div[data-testid="stRadio"] > div[role="radiogroup"] > label > div:first-child {
-            display: none !important;
-        }
-        div[data-testid="stRadio"] > div[role="radiogroup"] > label p {
-            font-size: 0.94rem !important;
-            color: #94a3b8 !important;
-            font-weight: 500 !important;
-            cursor: pointer !important;
-        }
-        div[data-testid="stRadio"] > div[role="radiogroup"] > label:has(input:checked) p {
-            color: #fbbf24 !important;
-            font-weight: 700 !important;
-        }
-        </style>
-    """, unsafe_allow_html=True)
+    # Bara identica cu Kraken (type="tertiary" + ⭐ / ☆ + hr)
+    cols_nav = st.columns([1, 1, 1, 1, 1, 1.3, 1])
+    for col_r, rb in zip(cols_nav[:5], REC_TABS):
+        with col_r:
+            st.button(
+                f"{'⭐' if cur_r == rb else '☆'} {rb}",
+                key=f"rec_t_{rb}",
+                type="tertiary",
+                on_click=lambda t=rb: st.session_state.update(rec_subtab=None if st.session_state.get("rec_subtab") == t else t)
+            )
 
-    c_rad, c_pop, c_ref, _ = st.columns([5.2, 1.5, 1.0, 2.3])
-    with c_rad:
-        idx_curent = tabs_rec.index(st.session_state["rec_subtab"]) if st.session_state["rec_subtab"] in tabs_rec else None
-        ales = st.radio(
-            "Subtab Recomandat",
-            tabs_rec,
-            index=idx_curent,
-            horizontal=True,
-            label_visibility="collapsed",
-            key="rec_radio_nav",
-            format_func=lambda x: f"★ {x}" if st.session_state.get("rec_subtab") == x else f"☆ {x}",
-        )
-        if ales != st.session_state["rec_subtab"]:
-            st.session_state["rec_subtab"] = ales
-            st.rerun()
-
-    with c_pop:
+    with cols_nav[5]:
         with st.popover("☆ Adaugă / Șterge"):
             c_x1, c_x2, c_x3 = st.columns([4.2, 0.9, 0.9])
             sel_xtb = c_x1.multiselect("Din Portofoliu XTB", options=disponibile_xtb, placeholder="Alege din Portofoliu XTB...", label_visibility="collapsed")
@@ -175,17 +152,18 @@ def render_recomandat(HR=None):
                 st.cache_data.clear()
                 st.rerun()
 
-    with c_ref:
-        if st.button("🔄 Refresh", key="rec_ref_top"):
+    with cols_nav[6]:
+        if st.button("🔄 Refresh", key="rec_ref_top", type="tertiary"):
             st.cache_data.clear()
             st.rerun()
 
-    sub_act = st.session_state["rec_subtab"]
-    if not sub_act:
-        st.caption("Selectează o categorie de mai sus (**Portofoliu**, **Acțiuni**, **ETF**, **Crypto** sau **XTB Scan**) pentru a încărca analiza.")
+    if hr:
+        st.markdown(hr, unsafe_allow_html=True)
+
+    if not cur_r:
         return
 
-    if sub_act != "XTB Scan":
+    if cur_r != "XTB Scan":
         if not lista_rec:
             st.info("Lista ta este goală. Apasă pe **☆ Adaugă / Șterge** de mai sus pentru a adăuga tickere.")
             return
@@ -211,13 +189,13 @@ def render_recomandat(HR=None):
 
         df_p = pd.DataFrame(rows_r).sort_values(["_ord", "Scor (0-100)", "RSI (14)"], ascending=[True, False, True]).reset_index(drop=True)
 
-        if sub_act == "Portofoliu":
+        if cur_r == "Portofoliu":
             _render_tabel_recomandat(df_p, "port_all")
-        elif sub_act == "Acțiuni":
+        elif cur_r == "Acțiuni":
             _render_tabel_recomandat(df_p[df_p["Clasă"] == "Acțiuni"].reset_index(drop=True), "port_act")
-        elif sub_act == "ETF":
+        elif cur_r == "ETF":
             _render_tabel_recomandat(df_p[df_p["Clasă"].isin(["ETF-uri", "Mărfuri / ETC"])].reset_index(drop=True), "port_etf")
-        elif sub_act == "Crypto":
+        elif cur_r == "Crypto":
             _render_tabel_recomandat(df_p[df_p["Clasă"] == "Crypto"].reset_index(drop=True), "port_cry")
 
     else:
