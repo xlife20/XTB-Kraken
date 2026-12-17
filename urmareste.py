@@ -125,7 +125,8 @@ def _render_fisa_10_capitole(row):
             st.write(f"- **P/E:** `{row['P/E'] or 'N/A'}` | **Forward P/E:** `{row['Fwd P/E'] or 'N/A'}` | **PEG:** `{raw.get('peg') or 'N/A'}` | **EV/EBITDA:** `{raw.get('ev_ebitda') or 'N/A'}`")
             st.write(f"- **Magic Formula:** Earnings Yield `{bil.get('magic_ey', 0)}%` · Return on Capital `{bil.get('magic_roc', 0)}%`")
             st.write(f"- **Valoare Intrinsecă DCF (5 ani):** `{f'{dcf} {mon}' if dcf > 0 else 'N/A'}` (Marjă: **{row['Marjă DCF %']}**)")
-            st.write(f"- **Țintă Analiști 12L:** `{f'{row[\"Țintă 12L\"]} {mon}' if row['Țintă 12L'] else 'N/A'}` (**{row['Potențial %']}**, Consens: **{raw.get('rec_key')}**)")
+            tinta_12l = row["Țintă 12L"]
+            st.write(f"- **Țintă Analiști 12L:** `{f'{tinta_12l} {mon}' if tinta_12l else 'N/A'}` (**{row['Potențial %']}**, Consens: **{raw.get('rec_key')}**)")
 
         st.markdown("#### 3. Dividende & Randament Total")
         dy = raw.get("div_yield_pct", 0.0)
