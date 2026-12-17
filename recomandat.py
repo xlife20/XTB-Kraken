@@ -233,8 +233,7 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
             .configure_legend(labelColor=txt_c, titleColor=th["c1"])
         )
 
-    # 1. GRAFIC SUS (FULL WIDTH): Evolutia Istorica de la Prima Cumparatura
-    st.markdown("<div class='hud-title'>📈 Evoluția Portofoliului </div>", unsafe_allow_html=True)
+    st.markdown("<div class='hud-title'>📈 Evoluția Portofoliului</div>", unsafe_allow_html=True)
     df_hist = _calculeaza_curba_istorica(tuple(sorted(df_p["Tiker"].unique().tolist())))
     if not df_hist.empty:
         df_m = df_hist.melt(id_vars=["Data"], value_vars=["Valoare Piață (€)", "Investit Cumulat (€)"], var_name="Serie", value_name="EUR")
@@ -284,7 +283,6 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
     else:
         st.info("Nu există încă istoric de tranzacții XTB pentru activele selectate în Recomandat XTB.")
 
-    # Pregatim datele agregate pe active pentru Graficele 2 si 3
     xtb_map = {}
     if not tx_xtb.empty:
         for _, r in tx_xtb.iterrows():
@@ -315,14 +313,14 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
                 "Randament (%)": round(rand_pct, 2),
                 "Randament Label": f"{rand_pct:+.2f}%",
                 "Pondere (%)": round(pond_pct, 1),
+                "Pondere Label": f"{pond_pct:.1f}%",
             })
 
     dg = pd.DataFrame(rows_g)
     c_st, c_dr = st.columns(2)
 
-    # 2. GRAFIC JOS STANGA: Top Randament (%)
     with c_st:
-        st.markdown("<div class='hud-title'>🏆 Top Randament (%) pe Fiecare Activ</div>", unsafe_allow_html=True)
+        st.markdown("<div class='hud-title'>🏆 Randament (%)</div>", unsafe_allow_html=True)
         if not dg.empty:
             dg_ord = dg.sort_values("Randament (%)", ascending=False)
             bars_r = (
@@ -330,7 +328,7 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
                 .mark_bar(cornerRadius=4)
                 .encode(
                     y=alt.Y("Tiker:N", sort=dg_ord["Tiker"].tolist(), title=None),
-                    x=alt.X("Randament (%):Q", title="Randament (%)"),
+                    x=alt.X("Randament (%):Q", title="Randament (%)", scale=alt.Scale(padding=35)),
                     color=alt.condition(
                         alt.datum["Randament (%)"] >= 0,
                         alt.value(th["c3"]),
@@ -365,17 +363,16 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
         else:
             st.info("Nu există poziții active pentru calculul randamentului.")
 
-    # 3. GRAFIC JOS DREAPTA: Ponderea (%) Tuturor Activelor
     with c_dr:
-        st.markdown("<div class='hud-title'>🍩 Ponderea (%) Tuturor Activelor din Portofoliu</div>", unsafe_allow_html=True)
+        st.markdown("<div class='hud-title'>📊 Ponderea Activelor (%)</div>", unsafe_allow_html=True)
         if not dg.empty:
             dg_pond = dg.sort_values("Pondere (%)", ascending=False)
-            donut = (
+            bars_p = (
                 alt.Chart(dg_pond)
-                .mark_arc(innerRadius=55, outerRadius=105, stroke="#060911", strokeWidth=2)
+                .mark_bar(cornerRadius=4, color=th["c1"])
                 .encode(
-                    theta=alt.Theta("Valoare Piață (€):Q"),
-                    color=alt.Color("Tiker:N", sort=dg_pond["Tiker"].tolist(), scale=alt.Scale(scheme="tableau10"), legend=alt.Legend(orient="right")),
+                    y=alt.Y("Tiker:N", sort=dg_pond["Tiker"].tolist(), title=None),
+                    x=alt.X("Pondere (%):Q", title="Pondere (%)", scale=alt.Scale(padding=30)),
                     tooltip=[
                         alt.Tooltip("Tiker:N"),
                         alt.Tooltip("Companie:N"),
@@ -384,9 +381,23 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
                         alt.Tooltip("Pondere (%):Q", format=".1f"),
                     ],
                 )
-                .properties(height=280)
             )
-            st.altair_chart(_cfg_chart(donut), use_container_width=True)
+            txt_p = (
+                alt.Chart(dg_pond)
+                .mark_text(
+                    align="left",
+                    dx=5,
+                    fontSize=11,
+                    fontWeight="bold",
+                    color=txt_c,
+                )
+                .encode(
+                    y=alt.Y("Tiker:N", sort=dg_pond["Tiker"].tolist()),
+                    x="Pondere (%):Q",
+                    text="Pondere Label:N",
+                )
+            )
+            st.altair_chart(_cfg_chart((bars_p + txt_p).properties(height=280)), use_container_width=True)
         else:
             st.info("Nu există poziții active pentru afișarea ponderii.")
 
