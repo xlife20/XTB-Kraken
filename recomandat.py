@@ -67,7 +67,8 @@ def render_recomandat(HR=None):
     # CSS: Butoane sub-tab ca text curat fara chenar, cu steluta galbena cand sunt active
     st.markdown("""
         <style>
-        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button {
+        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock button,
+        div:has(> .rec-sub-row) + div button {
             background: transparent !important;
             background-color: transparent !important;
             border: none !important;
@@ -79,21 +80,26 @@ def render_recomandat(HR=None):
             min-height: 0 !important;
             height: auto !important;
         }
-        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button:hover {
+        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock button:hover,
+        div:has(> .rec-sub-row) + div button:hover {
             color: #f8fafc !important;
             background: transparent !important;
         }
-        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button[kind="primary"],
-        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] button[kind="primary"] p {
+        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock button[kind="primary"],
+        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock button[kind="primary"] p,
+        div:has(> .rec-sub-row) + div button[kind="primary"],
+        div:has(> .rec-sub-row) + div button[kind="primary"] p {
             color: #fbbf24 !important;
             font-weight: 700 !important;
         }
-        div[data-testid="element-container"]:has(.rec-sub-row) + div[data-testid="stHorizontalBlock"] div[data-testid="stPopover"] svg {
+        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock div[data-testid="stPopover"] svg,
+        div:has(> .rec-sub-row) + div div[data-testid="stPopover"] svg {
             display: none !important;
         }
         </style>
         <div class="rec-sub-row" style="display:none"></div>
     """, unsafe_allow_html=True)
+
     # Extragem portofoliul XTB si lista salvata inainte de randarea popover-ului
     pondere_map = {}
     xtb_owned_list = []
