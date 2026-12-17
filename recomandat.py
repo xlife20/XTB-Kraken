@@ -121,11 +121,17 @@ def render_recomandat(HR=None):
             c1, c2, c3, c4 = st.columns([4, 1.2, 1.2, 1.2])
             nou = c1.text_input("Tiker sau ISIN", placeholder="Adaugă manual ISIN sau tiker în Recomandat (ex: NVDA, RHM.DE, SXR8.DE)...", label_visibility="collapsed")
             if c2.button("➕ Adaugă", key="rec_add", use_container_width=True) and nou.strip():
-                sym, isin_g = rezolva_tiker_si_isin(nou)
-                if sym and not any(x["Tiker"] == sym for x in lista_rec):
-                    lista_rec.append({"Tiker": sym, "ISIN": isin_g})
+                bucati = [b.strip() for b in nou.replace("\n", ",").replace(";", ",").split(",") if b.strip()]
+                adaugat = False
+                for b in bucati:
+                    sym, isin_g = rezolva_tiker_si_isin(b)
+                    if sym and not any(x["Tiker"] == sym for x in lista_rec):
+                        lista_rec.append({"Tiker": sym, "ISIN": isin_g})
+                        adaugat = True
+                if adaugat:
                     st.session_state["rec_lista_manuala"] = lista_rec
                     st.rerun()
+
 
             sel_del = st.session_state.get("rec_sel_tiker", "")
             if c3.button("🗑️ Șterge", key="rec_del", use_container_width=True, disabled=not sel_del):
