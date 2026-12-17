@@ -303,9 +303,12 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
         if ix["pia"] > 0 or ix["inv"] > 0:
             rand_pct = (ix["prof"] / ix["inv"] * 100.0) if ix["inv"] > 0 else 0.0
             pond_pct = (ix["pia"] / tot_pia_rec * 100.0) if ix["pia"] > 0 else 0.0
+            cl_raw = str(r.get("Clasă", "Acțiuni"))
+            tip_scurt = "Crypto" if "Crypto" in cl_raw else ("ETF" if ("ETF" in cl_raw or "Mărfuri" in cl_raw or "ETC" in cl_raw) else "Acțiuni")
             rows_g.append({
                 "Tiker": tk,
                 "Companie": r["Companie"],
+                "Tip": tip_scurt,
                 "Cantitate": round(ix["cant"], 4),
                 "Investit (€)": round(ix["inv"], 2),
                 "Valoare Piață (€)": round(ix["pia"], 2),
@@ -317,6 +320,7 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
             })
 
     dg = pd.DataFrame(rows_g)
+    h_bars = max(320, len(dg) * 32)
     c_st, c_dr = st.columns(2)
 
     with c_st:
@@ -364,18 +368,36 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
             st.info("Nu există poziții active pentru calculul randamentului.")
 
     with c_dr:
-        st.markdown("<div class='hud-title'>📊 Ponderea Activelor (%)</div>", unsafe_allow_html=True)
+        c_act = th["c1"]
+        c_etf = th["c3"]
+        c_cry = "#A855F7"
+        st.markdown(
+            f"<div class='hud-title' style='display:flex;justify-content:space-between;align-items:center;'>"
+            f"<span>📊 Ponderea Activelor (%)</span>"
+            f"<span style='font-size:11px;font-weight:600;letter-spacing:0.3px;'>"
+            f"<span style='color:{c_act};'>●</span> Acțiuni &nbsp;&nbsp;"
+            f"<span style='color:{c_etf};'>●</span> ETF &nbsp;&nbsp;"
+            f"<span style='color:{c_cry};'>●</span> Crypto"
+            f"</span></div>",
+            unsafe_allow_html=True,
+        )
         if not dg.empty:
             dg_pond = dg.sort_values("Pondere (%)", ascending=False)
             bars_p = (
                 alt.Chart(dg_pond)
-                .mark_bar(cornerRadius=4, color=th["c1"])
+                .mark_bar(cornerRadius=4)
                 .encode(
                     y=alt.Y("Tiker:N", sort=dg_pond["Tiker"].tolist(), title=None),
-                    x=alt.X("Pondere (%):Q", title="Pondere (%)", scale=alt.Scale(padding=30)),
+                    x=alt.X("Pondere (%):Q", title="Pondere (%)", scale=alt.Scale(padding=35)),
+                    color=alt.Color(
+                        "Tip:N",
+                        scale=alt.Scale(domain=["Acțiuni", "ETF", "Crypto"], range=[c_act, c_etf, c_cry]),
+                        legend=None,
+                    ),
                     tooltip=[
                         alt.Tooltip("Tiker:N"),
                         alt.Tooltip("Companie:N"),
+                        alt.Tooltip("Tip:N"),
                         alt.Tooltip("Cantitate:Q", format=".4f"),
                         alt.Tooltip("Valoare Piață (€):Q", format=",.2f"),
                         alt.Tooltip("Pondere (%):Q", format=".1f"),
@@ -397,7 +419,7 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
                     text="Pondere Label:N",
                 )
             )
-            st.altair_chart(_cfg_chart((bars_p + txt_p).properties(height=280)), use_container_width=True)
+            st.altair_chart(_cfg_chart((bars_p + txt_p).properties(height=h_bars)), use_container_width=True)
         else:
             st.info("Nu există poziții active pentru afișarea ponderii.")
 
