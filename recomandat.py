@@ -234,7 +234,7 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
         )
 
     # 1. GRAFIC SUS (FULL WIDTH): Evolutia Istorica de la Prima Cumparatura
-    st.markdown("<div class='hud-title'>📈 Evoluția Portofoliului de la Prima Cumpărătură (Valoare Piață vs. Investit Cumulat €)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='hud-title'>📈 Evoluția Portofoliului (Valoare Piață vs. Investit Cumulat €)</div>", unsafe_allow_html=True)
     df_hist = _calculeaza_curba_istorica(tuple(sorted(df_p["Tiker"].unique().tolist())))
     if not df_hist.empty:
         df_m = df_hist.melt(id_vars=["Data"], value_vars=["Valoare Piață (€)", "Investit Cumulat (€)"], var_name="Serie", value_name="EUR")
