@@ -85,7 +85,10 @@ def tbl_xtb(df):
             p_afisat = dl["p"]
 
         dv = max(0.0, divs.get(ss.upper(), 0.0))
-        da = act * dl["div"] * fx.get(dl["mon"], 1.0)
+        div_ps = float(dl.get("div") or 0.0)
+        da = act * div_ps * fx.get(dl["mon"], 1.0)
+        div_pct_val = (da / pia * 100.0) if (pia > 0 and da > 0) else 0.0
+        yoc_pct_val = (da / inv * 100.0) if (inv > 0 and da > 0) else 0.0
         prof = pia - inv
 
         rows.append({
@@ -102,8 +105,8 @@ def tbl_xtb(df):
             "Valoare piață": round(pia, 2),
             "Divid.": round(dv, 2),
             "Divid. / an (Est.)": round(da, 2),
-            "Div. %": f"{(dl['div']/p_afisat*100):.2f}%" if p_afisat and dl["div"] else "",
-            "YoC %": f"{(dl['div']/pm*100):.2f}%" if pm and dl["div"] else "",
+            "Div. %": f"{div_pct_val:.2f}%",
+            "YoC %": f"{yoc_pct_val:.2f}%",
             "Profit / Pierdere": round(prof, 2),
             "Rand. %": f"{(prof/inv*100):+.2f}%" if inv else "+0.00%",
             "_r": pia
@@ -228,3 +231,6 @@ def render_xtb(hr):
                 zona_dividente(*tbl_div(dx))
             elif not dx.empty:
                 st.dataframe(stil_tabel(fil_xtb(dx, cur_t)), use_container_width=True, hide_index=True)
+```[cite: 13]
+
+După ce salvezi și `utils.py` și `xtb.py`, apasă **🔄 Refresh Prețuri Live** din meniul `⚙️` ca să se golească cache-ul vechi și să se recalculeze valorile.
