@@ -64,43 +64,6 @@ def render_recomandat(HR=None):
     if "rec_subtab" not in st.session_state:
         st.session_state["rec_subtab"] = None
 
-    # CSS: Butoane sub-tab ca text curat fara chenar, cu steluta galbena cand sunt active
-    st.markdown("""
-        <style>
-        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock button,
-        div:has(> .rec-sub-row) + div button {
-            background: transparent !important;
-            background-color: transparent !important;
-            border: none !important;
-            box-shadow: none !important;
-            color: #94a3b8 !important;
-            font-size: 0.93rem !important;
-            font-weight: 500 !important;
-            padding: 0.15rem 0.25rem !important;
-            min-height: 0 !important;
-            height: auto !important;
-        }
-        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock button:hover,
-        div:has(> .rec-sub-row) + div button:hover {
-            color: #f8fafc !important;
-            background: transparent !important;
-        }
-        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock button[kind="primary"],
-        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock button[kind="primary"] p,
-        div:has(> .rec-sub-row) + div button[kind="primary"],
-        div:has(> .rec-sub-row) + div button[kind="primary"] p {
-            color: #fbbf24 !important;
-            font-weight: 700 !important;
-        }
-        .stElementContainer:has(.rec-sub-row) + .stHorizontalBlock div[data-testid="stPopover"] svg,
-        div:has(> .rec-sub-row) + div div[data-testid="stPopover"] svg {
-            display: none !important;
-        }
-        </style>
-        <div class="rec-sub-row" style="display:none"></div>
-    """, unsafe_allow_html=True)
-
-    # Extragem portofoliul XTB si lista salvata inainte de randarea popover-ului
     pondere_map = {}
     xtb_owned_list = []
     df_comb = get_portofoliu_combinat()
@@ -130,18 +93,16 @@ def render_recomandat(HR=None):
     existing_syms = [x["Tiker"] for x in lista_rec]
     disponibile_xtb = [s for s in xtb_owned_list if s not in existing_syms]
 
-    # Bara text cu stelute (fara chenare) + Popover Adauga / Sterge
-    cols_t = st.columns([1.15, 1.0, 0.8, 0.9, 1.1, 1.5, 1.0, 2.55])
-    for i, t_name in enumerate(tabs_rec):
-        is_sel = (st.session_state["rec_subtab"] == t_name)
-        lbl = f"★ {t_name}" if is_sel else f"☆ {t_name}"
-        if cols_t[i].button(lbl, key=f"rec_tab_{i}", type="primary" if is_sel else "secondary"):
-            st.session_state["rec_subtab"] = t_name
+    c_rad, c_pop, c_ref, _ = st.columns([4.8, 1.5, 1.0, 2.7])
+    with c_rad:
+        idx_curent = tabs_rec.index(st.session_state["rec_subtab"]) if st.session_state["rec_subtab"] in tabs_rec else None
+        ales = st.radio("Subtab Recomandat", tabs_rec, index=idx_curent, horizontal=True, label_visibility="collapsed", key="rec_radio_nav")
+        if ales != st.session_state["rec_subtab"]:
+            st.session_state["rec_subtab"] = ales
             st.rerun()
 
-    with cols_t[5]:
+    with c_pop:
         with st.popover("☆ Adaugă / Șterge"):
-            # 1. Selectie din portofoliul XTB + butoane + si -
             c_x1, c_x2, c_x3 = st.columns([4.2, 0.9, 0.9])
             sel_xtb = c_x1.multiselect("Din Portofoliu XTB", options=disponibile_xtb, placeholder="Alege din Portofoliu XTB...", label_visibility="collapsed")
             if c_x2.button("➕", key="rec_add_xtb", help="Adaugă selectate din XTB") and sel_xtb:
@@ -158,7 +119,6 @@ def render_recomandat(HR=None):
                 st.cache_data.clear()
                 st.rerun()
 
-            # 2. Introducere manuala + butoane + si -
             c_m1, c_m2, c_m3 = st.columns([4.2, 0.9, 0.9])
             nou_man = c_m1.text_input("Manual", placeholder="Introdu tiker (ex: AAPL, NVDA...)", label_visibility="collapsed")
             if c_m2.button("➕", key="rec_add_man", help="Adaugă tiker manual") and nou_man.strip():
@@ -181,7 +141,6 @@ def render_recomandat(HR=None):
                     st.cache_data.clear()
                     st.rerun()
 
-            # 3. Selectie multipla pentru stergere din Recomandat XTB
             c_d1, c_d2 = st.columns([5.1, 0.9])
             de_sters = c_d1.multiselect("Elimină", options=existing_syms, placeholder="Selectează tikerele pe care vrei să le scoți...", label_visibility="collapsed")
             if c_d2.button("➖", key="rec_del_multi", help="Elimină tikerele selectate") and de_sters:
@@ -190,13 +149,14 @@ def render_recomandat(HR=None):
                 st.cache_data.clear()
                 st.rerun()
 
-    if cols_t[6].button("🔄 Refresh", key="rec_ref_top", type="secondary"):
-        st.cache_data.clear()
-        st.rerun()
+    with c_ref:
+        if st.button("🔄 Refresh", key="rec_ref_top"):
+            st.cache_data.clear()
+            st.rerun()
 
     sub_act = st.session_state["rec_subtab"]
     if not sub_act:
-        st.caption("Selectează o categorie de mai sus (**☆ Portofoliu**, **☆ Acțiuni**, **☆ ETF**, **☆ Crypto** sau **☆ XTB Scan**) pentru a încărca analiza.")
+        st.caption("Selectează o categorie de mai sus (**Portofoliu**, **Acțiuni**, **ETF**, **Crypto** sau **XTB Scan**) pentru a încărca analiza.")
         return
 
     if sub_act != "XTB Scan":
