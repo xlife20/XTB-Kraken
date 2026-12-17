@@ -481,6 +481,9 @@ def _fundamente_100_7zile(sym: str) -> dict:
             "target_mean": float(inf.get("targetMeanPrice") or 0.0),
             "rec_key": str(inf.get("recommendationKey") or "").upper().replace("_", " "),
             "beta": float(inf.get("beta") or 1.0),
+            "inst_pct": float(inf.get("heldPercentInstitutions") or 0.0) * 100.0,
+            "short_flt": float(inf.get("shortPercentOfFloat") or 0.0) * 100.0,
+            "ev_ebitda": float(inf.get("enterpriseToEbitda") or 0.0),
             "audit_risk": inf.get("auditRisk"),
             "zile_earn": zile_earn,
             "zile_exdiv": zile_exdiv
@@ -489,7 +492,6 @@ def _fundamente_100_7zile(sym: str) -> dict:
         pass
 
     return {"fv": fv, "tv": tv, "yf": yf_ex}
-
 
 def analiza_unificata_100(raw_sym: str, isin_cod: str, teh: dict, pondere_pct: float = 0.0) -> dict:
     """Motorul central pe 100 puncte: noteaza fiecare indicator (-2..+2) si emite decizia finala."""
@@ -546,11 +548,11 @@ def analiza_unificata_100(raw_sym: str, isin_cod: str, teh: dict, pondere_pct: f
     div_yield_pct = float(fv.get("div_yield_pct") or tv.get("div_yield_pct") or 0.0)
     div_rate = (p * (div_yield_pct / 100.0)) if (div_yield_pct > 0 and p > 0) else 0.0
     payout = float(fv.get("payout") or tv.get("payout") or 0.0)
-    inst_pct = float(fv.get("inst_pct") or 0.0)
-    insider_tx = float(fv.get("insider_trans") or 0.0)
-    short_flt = float(fv.get("short_float") or 0.0)
-    beta_val = float(fv.get("beta") or yf_ex.get("beta") or 1.0)
-    ev_ebitda = float(tv.get("ev_ebitda") or 0.0)
+    inst_pct = round(float(fv.get("inst_pct") or yf_ex.get("inst_pct") or 0.0), 1)
+    insider_tx = round(float(fv.get("insider_trans") or 0.0), 1)
+    short_flt = round(float(fv.get("short_float") or yf_ex.get("short_flt") or 0.0), 1)
+    beta_val = round(float(fv.get("beta") or yf_ex.get("beta") or 1.0), 2)
+    ev_ebitda = round(float(tv.get("ev_ebitda") or yf_ex.get("ev_ebitda") or 0.0), 2)
 
     rec_yf = yf_ex.get("rec_key", "")
     if rec_yf in ("STRONG BUY", "BUY", "HOLD", "SELL", "UNDERPERFORM"):
@@ -570,7 +572,6 @@ def analiza_unificata_100(raw_sym: str, isin_cod: str, teh: dict, pondere_pct: f
     pos52_p = parse_pct(teh.get("pos_52"))
     rel_sp500 = round(teh.get("ret_3m", 0.0) - macro["sp500_3m"], 1)
 
-    # Notare granulara pe micro-criterii (-2 .. +2)
     note = []
     note.append(1 if p > sma50 else -1)
     note.append(2 if p > sma200 else -1)
@@ -616,7 +617,6 @@ def analiza_unificata_100(raw_sym: str, isin_cod: str, teh: dict, pondere_pct: f
         note.append(_nota_pct(short_flt, bun_min=5.0, exc_min=2.0, slab_max=12.0, per_max=20.0, invers=True))
         if div_trap:
             note.extend([-2, -2])
-
     max_pos = len(note) * 2
     raw_sum = sum(note)
     scor_total = max(0, min(100, int(round(((raw_sum + max_pos) / (2 * max_pos)) * 100))))
@@ -624,14 +624,15 @@ def analiza_unificata_100(raw_sym: str, isin_cod: str, teh: dict, pondere_pct: f
     if is_etf:
         concluzie = "📦 ETF / ETC / Crypto"
     else:
-        concluzie = "🟢 Companie de elită" if scor_total >= 76 else ("🟡 Companie solidă" if scor_total >= 62 else ("🟠 Necesită atenție" if scor_total >= 48 else "🔴 Risc ridicat"))
+        concluzie = "🟢 Companie de elită" if scor_total >= 72 else ("🟡 Companie solidă" if scor_total >= 58 else ("🟠 Necesită atenție" if scor_total >= 45 else "🔴 Risc ridicat"))
 
-    # Motorul de decizie (Cumpara / DCA / Pastreaza / Marcheaza Partial / Vinde)
     prag_rsi_buy = 26.0 if not macro["sp500_bull"] else 30.0
     prag_sma200 = -20.0 if cls == "Crypto" else (-10.0 if cls in ("ETF-uri", "Mărfuri / ETC") else -14.0)
     zile_e = yf_ex.get("zile_earn")
     zile_xd = yf_ex.get("zile_exdiv")
     warn_txt = ""
+    if pondere_pct >= 20.0:
+        warn_txt += f" · ⚠️ Supraexpus ({pondere_pct:.1f}% din portofoliu)"
     if zile_e is not None and zile_e <= 7:
         warn_txt += f" · ⚠️ Raportare în {zile_e}z"
     if zile_xd is not None and zile_xd <= 5:
@@ -640,19 +641,19 @@ def analiza_unificata_100(raw_sym: str, isin_cod: str, teh: dict, pondere_pct: f
     pio_txt = f" · F-Score: {f_score}/9" if f_score is not None else ""
     fund_txt = f" | Scor: {scor_total}/100{pio_txt} | Limit Buy: {teh['limit_buy']} {mon}"
 
-    fund_slab = (not is_etf and (scor_total < 48 or div_trap or (z_score is not None and not is_reit_bdc and z_score < 1.81) or (beneish_m is not None and beneish_m > -1.78)))
-    fund_excelent = (scor_total >= 74) or (upside >= 15.0 and (f_score is None or f_score >= 6))
-    supraexpus = (pondere_pct >= 20.0)
+    fund_slab = (not is_etf and (scor_total < 45 or div_trap or (z_score is not None and not is_reit_bdc and z_score < 1.81) or (beneish_m is not None and beneish_m > -1.78)))
+    fund_atentie = (not is_etf and scor_total < 58)
+    fund_excelent = (scor_total >= 72) or (upside >= 15.0 and (f_score is None or f_score >= 6))
 
     if fund_slab and p < sma200 and not macd_poz:
         actiune, expl, ordine = "🔴 Vinde / Evită", f"Bilanț deteriorat / risc ridicat pe trend descendent{fund_txt}{warn_txt}", "3. Supraîncălzite"
     elif div_trap:
         actiune, expl, ordine = "🔴 Vinde (Capcană Dividend)", f"Randament {div_yield_pct:.1f}% nesustenabil{fund_txt}{warn_txt}", "3. Supraîncălzite"
-    elif supraexpus and ((rsi is not None and rsi <= 35) or (sma200_p is not None and sma200_p <= prag_sma200)):
-        actiune, expl, ordine = "🟠 Nu Cumpăra (Supraexpus >20%)", f"Preț bun, dar ocupă deja {pondere_pct:.1f}% din portofoliu{fund_txt}", "2. Watch DCA"
     elif rsi is not None and rsi <= prag_rsi_buy:
         if fund_slab:
             actiune, expl, ordine = "🟡 Atenție (Bilanț Slab)", f"RSI {rsi:.1f} (ieftin tehnic), dar scor/bilanț slab{fund_txt}{warn_txt}", "2. Watch DCA"
+        elif fund_atentie:
+            actiune, expl, ordine = "🟡 Intrare Speculativă (Tranșă Mică)", f"RSI {rsi:.1f}, dar scor sub 58/100 — risc moderat{fund_txt}{warn_txt}", "2. Watch DCA"
         elif macd_poz or teh.get("cmf_20", 0) > 0 or teh.get("rsi_div") == "Bullish Divergence":
             actiune = "🟢 Cumpără Acum (Top Pick)" if fund_excelent else "🟢 Cumpără Acum (Confirmat)"
             expl, ordine = f"RSI {rsi:.1f} + acumulare Smart Money{fund_txt}{warn_txt}", "1. Oportunități"
@@ -662,6 +663,8 @@ def analiza_unificata_100(raw_sym: str, isin_cod: str, teh: dict, pondere_pct: f
         s200_t = f"{sma200_p:+.1f}% vs SMA200" if sma200_p is not None else "minim 52S"
         if fund_slab:
             actiune, expl, ordine = "🟡 Reducere cu Risc", f"Preț redus ({s200_t}), dar bilanț slab{fund_txt}{warn_txt}", "2. Watch DCA"
+        elif fund_atentie:
+            actiune, expl, ordine = "🟡 Intrare Speculativă (Tranșă Mică)", f"Corecție ({s200_t}), dar scor sub 58/100{fund_txt}{warn_txt}", "2. Watch DCA"
         elif macd_poz and rsi <= 52:
             actiune = "🟢 Cumpără Acum (Revenire)" if fund_excelent else "🟢 Acumulează Treptat (DCA)"
             expl, ordine = f"Corecție ({s200_t}) + MACD pozitiv{fund_txt}{warn_txt}", "1. Oportunități"
@@ -669,11 +672,11 @@ def analiza_unificata_100(raw_sym: str, isin_cod: str, teh: dict, pondere_pct: f
             actiune, expl, ordine = "🟡 Zonă Reducere (Așteaptă Confirmare)", f"Corecție ({s200_t}, RSI {rsi:.1f}), așteaptă impuls{fund_txt}{warn_txt}", "2. Watch DCA"
     elif (rsi is not None and rsi >= 75) or (pos52_p is not None and pos52_p >= 96 and rsi >= 70):
         actiune = "🟠 Marchează Parțial / Nu Cumpăra"
-        expl, ordine = f"Supraîncălzit (RSI {rsi:.1f}) — evită intrarea la vârf, Stop ATR: {teh['trailing_stop']} {mon}{fund_txt}", "3. Supraîncălzite"
+        expl, ordine = f"Supraîncălzit (RSI {rsi:.1f}) — evită intrarea la vârf, Stop ATR: {teh['trailing_stop']} {mon}{fund_txt}{warn_txt}", "3. Supraîncălzite"
     elif sma200_p is not None and sma200_p > 0 and sma50_p is not None and sma50_p > 0 and macd_poz:
-        actiune, expl, ordine = "🔵 Păstrează (Trend Puternic)", f"Trend ascendent confirmat (Stop ATR: {teh['trailing_stop']} {mon}){fund_txt}", "4. Trend Pozitiv"
+        actiune, expl, ordine = "🔵 Păstrează (Trend Puternic)", f"Trend ascendent confirmat (Stop ATR: {teh['trailing_stop']} {mon}){fund_txt}{warn_txt}", "4. Trend Pozitiv"
     elif sma200_p is not None and sma200_p > 0:
-        actiune, expl, ordine = "🔵 Păstrează (Hold)", f"Peste SMA200 ({sma200_p:+.1f}%), Stop ATR: {teh['trailing_stop']} {mon}{fund_txt}", "4. Trend Pozitiv"
+        actiune, expl, ordine = "🔵 Păstrează (Hold)", f"Peste SMA200 ({sma200_p:+.1f}%), Stop ATR: {teh['trailing_stop']} {mon}{fund_txt}{warn_txt}", "4. Trend Pozitiv"
     else:
         actiune, expl, ordine = "⚪ Păstrează / Monitorizează", f"Trend neutru (SMA50: {teh.get('sma50_pct', '—')} vs SMA200: {teh.get('sma_pct', '—')}){fund_txt}{warn_txt}", "5. Neutru"
 
