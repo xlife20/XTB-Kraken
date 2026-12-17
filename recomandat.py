@@ -536,18 +536,25 @@ def render_recomandat(hr=""):
         df_p = pd.DataFrame(rows_r).sort_values(["_ord", "Scor (0-100)", "RSI (14)"], ascending=[True, False, True]).reset_index(drop=True)
         st.session_state["export_rec_df"] = df_p[[c for c in df_p.columns if c not in ("_ord", "_raw")]]
 
-        if not cur_r:
-            _render_dashboard_grafice(df_p, tx_xtb)
-            return
-
         if cur_r == "Portofoliu":
+            st.session_state["active_export_df"] = df_p[[c for c in df_p.columns if c not in ("_ord", "_raw")]]
+            st.session_state["active_export_name"] = "Recomandat_XTB_Portofoliu"
             _render_tabel_recomandat(df_p, "port_all")
         elif cur_r == "Acțiuni":
-            _render_tabel_recomandat(df_p[df_p["Clasă"] == "Acțiuni"].reset_index(drop=True), "port_act")
+            sub_df = df_p[df_p["Clasă"] == "Acțiuni"].reset_index(drop=True)
+            st.session_state["active_export_df"] = sub_df[[c for c in sub_df.columns if c not in ("_ord", "_raw")]]
+            st.session_state["active_export_name"] = "Recomandat_XTB_Actiuni"
+            _render_tabel_recomandat(sub_df, "port_act")
         elif cur_r == "ETF":
-            _render_tabel_recomandat(df_p[df_p["Clasă"].isin(["ETF-uri", "Mărfuri / ETC"])].reset_index(drop=True), "port_etf")
+            sub_df = df_p[df_p["Clasă"].isin(["ETF-uri", "Mărfuri / ETC"])].reset_index(drop=True)
+            st.session_state["active_export_df"] = sub_df[[c for c in sub_df.columns if c not in ("_ord", "_raw")]]
+            st.session_state["active_export_name"] = "Recomandat_XTB_ETF"
+            _render_tabel_recomandat(sub_df, "port_etf")
         elif cur_r == "Crypto":
-            _render_tabel_recomandat(df_p[df_p["Clasă"] == "Crypto"].reset_index(drop=True), "port_cry")
+            sub_df = df_p[df_p["Clasă"] == "Crypto"].reset_index(drop=True)
+            st.session_state["active_export_df"] = sub_df[[c for c in sub_df.columns if c not in ("_ord", "_raw")]]
+            st.session_state["active_export_name"] = "Recomandat_XTB_Crypto"
+            _render_tabel_recomandat(sub_df, "port_cry")
 
     else:
         c_s1, c_s2 = st.columns([4.5, 2.5])
@@ -564,4 +571,6 @@ def render_recomandat(hr=""):
             if df_s.empty:
                 st.info("Nicio acțiune din cele 45 scanate nu este în zonă de reducere extremă azi. Debifează filtrul de mai sus pentru a vedea toate cele 45 de active.")
             else:
+                st.session_state["active_export_df"] = df_s[[c for c in df_s.columns if c not in ("_ord", "_raw")]]
+                st.session_state["active_export_name"] = "Recomandat_XTB_Scan"
                 _render_tabel_recomandat(df_s, "xtb_scan")
