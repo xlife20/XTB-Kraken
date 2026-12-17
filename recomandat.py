@@ -2,8 +2,9 @@ from concurrent.futures import ThreadPoolExecutor
 import altair as alt
 import pandas as pd
 import streamlit as st
-from utils import gh_get, gh_save, yf_sym, stil_tabel, get_xtb_curat, parse_pct
-from xtb import tbl_xtb
+import yfinance as yf
+from utils import gh_get, gh_save, yf_sym, stil_tabel, get_xtb_curat, fx_live, num
+from xtb import tbl_xtb, open_xtb
 from urmareste import rezolva_tiker_si_isin, _render_fisa_10_capitole, _populeaza_isin_batch
 from motor_analiza import analiza_unificata_100 as analiza_unificata_activ, istoric_batch_100 as _istoric_batch_2y
 from ui_components import get_active_theme
@@ -17,7 +18,6 @@ XTB_SCAN_UNIV = [
     "ASML.AS", "SAP.DE", "SIE.DE", "ALV.DE", "DTE.DE", "RHM.DE", "MC.PA", "OR.PA", "AIR.PA", "SU.PA", "IBE.MC", "ITX.MC", "SAN.MC",
     "SXR8.DE", "SXRV.DE", "VWCE.DE", "SPYD.DE", "VGWE.DE", "SGLD.L", "COPX.L", "URNU.DE"
 ]
-
 
 def _render_tabel_recomandat(df_sub: pd.DataFrame, key_suffix: str):
     if df_sub.empty:
@@ -48,7 +48,6 @@ def _render_tabel_recomandat(df_sub: pd.DataFrame, key_suffix: str):
         st.markdown("---")
         _render_fisa_10_capitole(row_sel)
 
-
 @st.cache_data(ttl=3600)
 def _ruleaza_xtb_scan(tikere_tuple: tuple, port_syms_tuple: tuple) -> list:
     hist_map = _istoric_batch_2y(tikere_tuple)
@@ -67,13 +66,154 @@ def _ruleaza_xtb_scan(tikere_tuple: tuple, port_syms_tuple: tuple) -> list:
     with ThreadPoolExecutor(max_workers=6) as ex:
         return [r for r in ex.map(_proc, tikere_tuple) if r is not None]
 
+@st.cache_data(ttl=900)
+def _calculeaza_curba_istorica(syms_tuple: tuple) -> pd.DataFrame:
+    df_raw = get_xtb_curat()
+    op = open_xtb(df_raw)
+    if op.empty or not syms_tuple:
+        return pd.DataFrame()
 
+    c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
+    c_dt = next((c for c in op.columns if "open time" in str(c).lower()), None)
+    if not c_dt:
+        return pd.DataFrame()
+
+    target_set = set(syms_tuple)
+    op = op.copy()
+    op["_yfs"] = op[c_tk].apply(lambda x: yf_sym(str(x).strip()))
+    op = op[op["_yfs"].isin(target_set)].copy()
+    if op.empty:
+        return pd.DataFrame()
+
+    op["_dt"] = pd.to_datetime(op[c_dt], errors="coerce").dt.tz_localize(None).dt.normalize()
+    op = op[op["_dt"].notna()].copy()
+    if op.empty:
+        return pd.DataFrame()
+
+    # Costul real per lot (folosim Value - Net Profit din XTB care e deja in EUR)
+    op["_cost_eur"] = op["pu"].where(op["pu"] > 0, op["v"] * op["pr"])
+
+    start_dt = op["_dt"].min()
+    end_dt = pd.Timestamp.now().normalize()
+    idx_zile = pd.date_range(start=start_dt, end=end_dt, freq="B")
+    if len(idx_zile) == 0:
+        idx_zile = pd.date_range(start=start_dt, end=end_dt, freq="D")
+
+    syms_active = sorted(op["_yfs"].unique().tolist())
+    try:
+        raw_hist = yf.download(syms_active, start=(start_dt - pd.Timedelta(days=5)).strftime("%Y-%m-%d"), progress=False, threads=True)
+    except Exception:
+        return pd.DataFrame()
+
+    if raw_hist is None or raw_hist.empty:
+        return pd.DataFrame()
+
+    fx = fx_live()
+    tx_now = tbl_xtb(df_raw)
+    mon_map = {yf_sym(str(r["Tiker"]).strip()): str(r.get("Mon.", "EUR")) for _, r in tx_now.iterrows()} if not tx_now.empty else {}
+
+    close_df = pd.DataFrame(index=idx_zile)
+    for s in syms_active:
+        try:
+            if isinstance(raw_hist.columns, pd.MultiIndex):
+                ser = raw_hist["Close"][s].dropna() if s in raw_hist["Close"].columns else pd.Series(dtype=float)
+            else:
+                ser = raw_hist["Close"].dropna() if "Close" in raw_hist.columns else pd.Series(dtype=float)
+            if not ser.empty:
+                ser.index = pd.to_datetime(ser.index).tz_localize(None).normalize()
+                ser = ser[~ser.index.duplicated(keep="last")]
+                mon_s = mon_map.get(s, "USD" if s.endswith(".US") else ("GBP" if s.endswith(".L") else "EUR"))
+                if s.endswith(".L") and ser.iloc[-1] > 100 and mon_s == "GBP":
+                    ser = ser / 100.0
+                close_df[s] = ser.reindex(idx_zile).ffill().bfill() * fx.get(mon_s, 1.0)
+        except Exception:
+            pass
+
+    if close_df.empty:
+        return pd.DataFrame()
+
+    val_piata = pd.Series(0.0, index=idx_zile)
+    val_investit = pd.Series(0.0, index=idx_zile)
+
+    for _, lot in op.iterrows():
+        s = lot["_yfs"]
+        if s not in close_df.columns:
+            continue
+        dt_lot = lot["_dt"]
+        mask = idx_zile >= dt_lot
+        val_piata[mask] += float(lot["v"]) * close_df.loc[mask, s]
+        val_investit[mask] += float(lot["_cost_eur"])
+
+    out = pd.DataFrame({
+        "Data": idx_zile,
+        "Valoare Piață (€)": val_piata.round(2).values,
+        "Investit Cumulat (€)": val_investit.round(2).values,
+    })
+    return out[out["Investit Cumulat (€)"] > 0].reset_index(drop=True)
 def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
     th = get_active_theme()
     txt_c = th["txt"]
     grid_c = th["grid"]
 
-    # Mapăm strict pozițiile XTB (cantitate, valoare investită, valoare piață, profit)
+    def _cfg_chart(ch):
+        return (
+            ch.configure(background="transparent")
+            .configure_axis(labelColor=txt_c, titleColor=th["c1"], gridColor=grid_c, domainColor=grid_c)
+            .configure_legend(labelColor=txt_c, titleColor=th["c1"])
+        )
+
+    # 1. GRAFIC SUS (FULL WIDTH): Evolutia Istorica de la Prima Cumparatura
+    st.markdown("<div class='hud-title'>📈 Evoluția Portofoliului de la Prima Cumpărătură (Valoare Piață vs. Investit Cumulat €)</div>", unsafe_allow_html=True)
+    df_hist = _calculeaza_curba_istorica(tuple(sorted(df_p["Tiker"].unique().tolist())))
+    if not df_hist.empty:
+        df_m = df_hist.melt(id_vars=["Data"], value_vars=["Valoare Piață (€)", "Investit Cumulat (€)"], var_name="Serie", value_name="EUR")
+        area_pia = (
+            alt.Chart(df_hist)
+            .mark_area(
+                line={"color": th["c1"], "strokeWidth": 2.5},
+                color=alt.Gradient(
+                    gradient="linear",
+                    stops=[
+                        alt.GradientStop(color=th["c1"], offset=0.0),
+                        alt.GradientStop(color="rgba(0,0,0,0)", offset=1.0),
+                    ],
+                    x1=1, x2=1, y1=0, y2=1,
+                ),
+                opacity=0.28,
+            )
+            .encode(
+                x=alt.X("Data:T", title=None, axis=alt.Axis(format="%d %b %Y")),
+                y=alt.Y("Valoare Piață (€):Q", title="Valoare (€)", scale=alt.Scale(zero=False)),
+            )
+        )
+        lines_both = (
+            alt.Chart(df_m)
+            .mark_line(strokeWidth=2.2)
+            .encode(
+                x=alt.X("Data:T", title=None),
+                y=alt.Y("EUR:Q", scale=alt.Scale(zero=False)),
+                color=alt.Color(
+                    "Serie:N",
+                    scale=alt.Scale(domain=["Valoare Piață (€)", "Investit Cumulat (€)"], range=[th["c1"], "#F59E0B"]),
+                    legend=alt.Legend(orient="top", title=None),
+                ),
+                strokeDash=alt.condition(
+                    alt.datum["Serie"] == "Investit Cumulat (€)",
+                    alt.value([5, 4]),
+                    alt.value([0]),
+                ),
+                tooltip=[
+                    alt.Tooltip("Data:T", format="%d %b %Y"),
+                    alt.Tooltip("Serie:N"),
+                    alt.Tooltip("EUR:Q", format=",.2f"),
+                ],
+            )
+        )
+        st.altair_chart(_cfg_chart((area_pia + lines_both).properties(height=280)), use_container_width=True)
+    else:
+        st.info("Nu există încă istoric de tranzacții XTB pentru activele selectate în Recomandat XTB.")
+
+    # Pregatim datele agregate pe active pentru Graficele 2 si 3
     xtb_map = {}
     if not tx_xtb.empty:
         for _, r in tx_xtb.iterrows():
@@ -88,166 +228,97 @@ def _render_dashboard_grafice(df_p: pd.DataFrame, tx_xtb: pd.DataFrame):
 
     rows_g = []
     tot_pia_rec = sum(xtb_map.get(t, {}).get("pia", 0.0) for t in df_p["Tiker"]) or 1.0
-
     for _, r in df_p.iterrows():
         tk = r["Tiker"]
-        info_x = xtb_map.get(tk, {"cant": 0.0, "inv": 0.0, "pia": 0.0, "prof": 0.0})
-        inv = info_x["inv"]
-        pia = info_x["pia"]
-        prof = info_x["prof"]
-        rand_pct = (prof / inv * 100.0) if inv > 0 else 0.0
-        pond_rec = (pia / tot_pia_rec * 100.0) if pia > 0 else 0.0
-        pot_12l = parse_pct(r.get("Potențial %")) or 0.0
-        marja_dcf = parse_pct(r.get("Marjă DCF %")) or 0.0
-
-        rows_g.append({
-            "Tiker": tk,
-            "Companie": r["Companie"],
-            "Clasă": r["Clasă"],
-            "Cantitate": round(info_x["cant"], 4),
-            "Investit (€)": round(inv, 2),
-            "Valoare Piață (€)": round(pia, 2),
-            "Pondere (%)": round(pond_rec, 1),
-            "Profit (€)": round(prof, 2),
-            "Randament (%)": round(rand_pct, 1),
-            "Scor (0-100)": int(r["Scor (0-100)"]),
-            "RSI (14)": float(r["RSI (14)"]),
-            "Potențial 12L (%)": round(pot_12l, 1),
-            "Marjă DCF (%)": round(marja_dcf, 1),
-            "Acțiune": r["Acțiune Recomandată"],
-            "Bula": max(pia, 40.0),
-        })
+        ix = xtb_map.get(tk, {"cant": 0.0, "inv": 0.0, "pia": 0.0, "prof": 0.0})
+        if ix["pia"] > 0 or ix["inv"] > 0:
+            rand_pct = (ix["prof"] / ix["inv"] * 100.0) if ix["inv"] > 0 else 0.0
+            pond_pct = (ix["pia"] / tot_pia_rec * 100.0) if ix["pia"] > 0 else 0.0
+            rows_g.append({
+                "Tiker": tk,
+                "Companie": r["Companie"],
+                "Cantitate": round(ix["cant"], 4),
+                "Investit (€)": round(ix["inv"], 2),
+                "Valoare Piață (€)": round(ix["pia"], 2),
+                "Profit (€)": round(ix["prof"], 2),
+                "Randament (%)": round(rand_pct, 2),
+                "Randament Label": f"{rand_pct:+.2f}%",
+                "Pondere (%)": round(pond_pct, 1),
+            })
 
     dg = pd.DataFrame(rows_g)
-    dg_detinute = dg[dg["Valoare Piață (€)"] > 0].copy()
+    c_st, c_dr = st.columns(2)
 
-    def _cfg_chart(ch):
-        return (
-            ch.configure(background="transparent")
-            .configure_axis(labelColor=txt_c, titleColor=th["c1"], gridColor=grid_c, domainColor=grid_c)
-            .configure_legend(labelColor=txt_c, titleColor=th["c1"])
-            .configure_title(color=th["c1"], fontSize=13, anchor="start")
-        )
-
-    c1, c2 = st.columns(2)
-
-    with c1:
-        st.markdown("<div class='hud-title'>🍩 Alocare Recomandat XTB (Valoare Piață & Pondere %)</div>", unsafe_allow_html=True)
-        if not dg_detinute.empty:
-            donut = (
-                alt.Chart(dg_detinute)
-                .mark_arc(innerRadius=55, outerRadius=105, stroke="#060911", strokeWidth=2)
-                .encode(
-                    theta=alt.Theta("Valoare Piață (€):Q"),
-                    color=alt.Color("Tiker:N", scale=alt.Scale(scheme="tableau10"), legend=alt.Legend(orient="right")),
-                    tooltip=[
-                        alt.Tooltip("Tiker:N"),
-                        alt.Tooltip("Cantitate:Q", format=".4f"),
-                        alt.Tooltip("Valoare Piață (€):Q", format=",.2f"),
-                        alt.Tooltip("Pondere (%):Q", format=".1f"),
-                    ],
-                )
-                .properties(height=265)
-            )
-            st.altair_chart(_cfg_chart(donut), use_container_width=True)
-        else:
-            st.info("Activele selectate nu au încă poziții deschise în XTB.")
-    with c2:
-        st.markdown("<div class='hud-title'>📊 Profit / Pierdere (€) pe Fiecare Activ Selectat</div>", unsafe_allow_html=True)
-        if not dg_detinute.empty:
-            dg_prof = dg_detinute.sort_values("Profit (€)", ascending=False)
-            bars_p = (
-                alt.Chart(dg_prof)
+    # 2. GRAFIC JOS STANGA: Top Randament (%)
+    with c_st:
+        st.markdown("<div class='hud-title'>🏆 Top Randament (%) pe Fiecare Activ</div>", unsafe_allow_html=True)
+        if not dg.empty:
+            dg_ord = dg.sort_values("Randament (%)", ascending=False)
+            bars_r = (
+                alt.Chart(dg_ord)
                 .mark_bar(cornerRadius=4)
                 .encode(
-                    x=alt.X("Tiker:N", sort=dg_prof["Tiker"].tolist(), title=None),
-                    y=alt.Y("Profit (€):Q", title="Profit / Pierdere (€)"),
+                    y=alt.Y("Tiker:N", sort=dg_ord["Tiker"].tolist(), title=None),
+                    x=alt.X("Randament (%):Q", title="Randament (%)"),
                     color=alt.condition(
-                        alt.datum["Profit (€)"] >= 0,
+                        alt.datum["Randament (%)"] >= 0,
                         alt.value(th["c3"]),
                         alt.value(th["c2"]),
                     ),
                     tooltip=[
                         alt.Tooltip("Tiker:N"),
-                        alt.Tooltip("Cantitate:Q", format=".4f"),
+                        alt.Tooltip("Companie:N"),
                         alt.Tooltip("Investit (€):Q", format=",.2f"),
                         alt.Tooltip("Valoare Piață (€):Q", format=",.2f"),
                         alt.Tooltip("Profit (€):Q", format="+.2f"),
-                        alt.Tooltip("Randament (%):Q", format="+.1f"),
+                        alt.Tooltip("Randament (%):Q", format="+.2f"),
                     ],
                 )
-                .properties(height=265)
             )
-            rule0 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=txt_c, opacity=0.4).encode(y="y:Q")
-            st.altair_chart(_cfg_chart(bars_p + rule0), use_container_width=True)
-        else:
-            st.info("Nu există profit/pierdere de afișat pentru active fără poziții deschise în XTB.")
-
-    c3, c4 = st.columns(2)
-
-    with c3:
-        st.markdown("<div class='hud-title'>🎯 Harta Oportunităților: Scor Calitate vs. RSI (14)</div>", unsafe_allow_html=True)
-        pts = (
-            alt.Chart(dg)
-            .mark_circle(opacity=0.85, stroke="#FFFFFF", strokeWidth=1)
-            .encode(
-                x=alt.X("RSI (14):Q", scale=alt.Scale(domain=[15, 85]), title="RSI (14) — Sub 30 Supravândut | Peste 70 Supraîncălzit"),
-                y=alt.Y("Scor (0-100):Q", scale=alt.Scale(domain=[0, 100]), title="Scor Motor Analiză (0-100)"),
-                size=alt.Size("Bula:Q", scale=alt.Scale(range=[80, 750]), legend=None),
-                color=alt.Color("Clasă:N", scale=alt.Scale(range=[th["c1"], th["c3"], th["c2"], "#A855F7"])),
-                tooltip=[
-                    alt.Tooltip("Tiker:N"),
-                    alt.Tooltip("Companie:N"),
-                    alt.Tooltip("Scor (0-100):Q"),
-                    alt.Tooltip("RSI (14):Q", format=".1f"),
-                    alt.Tooltip("Valoare Piață (€):Q", format=",.2f"),
-                    alt.Tooltip("Acțiune:N"),
-                ],
-            )
-        )
-        lbls = (
-            alt.Chart(dg)
-            .mark_text(dy=-12, fontSize=10, fontWeight="bold", color=txt_c)
-            .encode(x="RSI (14):Q", y="Scor (0-100):Q", text="Tiker:N")
-        )
-        r_rsi30 = alt.Chart(pd.DataFrame({"x": [30]})).mark_rule(color=th["c3"], strokeDash=[4, 4]).encode(x="x:Q")
-        r_rsi70 = alt.Chart(pd.DataFrame({"x": [70]})).mark_rule(color=th["c2"], strokeDash=[4, 4]).encode(x="x:Q")
-        r_sc60 = alt.Chart(pd.DataFrame({"y": [60]})).mark_rule(color=th["c1"], strokeDash=[4, 4], opacity=0.6).encode(y="y:Q")
-        st.altair_chart(_cfg_chart((pts + lbls + r_rsi30 + r_rsi70 + r_sc60).properties(height=275)), use_container_width=True)
-
-    with c4:
-        st.markdown("<div class='hud-title'>🚀 Potențial Creștere 12 Luni (%) vs. Marjă DCF (%)</div>", unsafe_allow_html=True)
-        dg_pot = dg[(dg["Potențial 12L (%)"] != 0) | (dg["Marjă DCF (%)"] != 0)].copy()
-        if not dg_pot.empty:
-            dg_melt = dg_pot.melt(
-                id_vars=["Tiker", "Companie"],
-                value_vars=["Potențial 12L (%)", "Marjă DCF (%)"],
-                var_name="Indicator",
-                value_name="Procent (%)",
-            )
-            bars_pot = (
-                alt.Chart(dg_melt)
-                .mark_bar(cornerRadius=3)
+            txt_r = (
+                alt.Chart(dg_ord)
+                .mark_text(
+                    align=alt.expr("datum['Randament (%)'] >= 0 ? 'left' : 'right'"),
+                    dx=alt.expr("datum['Randament (%)'] >= 0 ? 5 : -5"),
+                    fontSize=11,
+                    fontWeight="bold",
+                    color=txt_c,
+                )
                 .encode(
-                    x=alt.X("Tiker:N", title=None),
-                    xOffset="Indicator:N",
-                    y=alt.Y("Procent (%):Q", title="Potențial / Marjă (%)"),
-                    color=alt.Color(
-                        "Indicator:N",
-                        scale=alt.Scale(domain=["Potențial 12L (%)", "Marjă DCF (%)"], range=[th["c1"], th["c3"]]),
-                        legend=alt.Legend(orient="top"),
-                    ),
+                    y=alt.Y("Tiker:N", sort=dg_ord["Tiker"].tolist()),
+                    x="Randament (%):Q",
+                    text="Randament Label:N",
+                )
+            )
+            st.altair_chart(_cfg_chart((bars_r + txt_r).properties(height=280)), use_container_width=True)
+        else:
+            st.info("Nu există poziții active pentru calculul randamentului.")
+
+    # 3. GRAFIC JOS DREAPTA: Ponderea (%) Tuturor Activelor
+    with c_dr:
+        st.markdown("<div class='hud-title'>🍩 Ponderea (%) Tuturor Activelor din Portofoliu</div>", unsafe_allow_html=True)
+        if not dg.empty:
+            dg_pond = dg.sort_values("Pondere (%)", ascending=False)
+            donut = (
+                alt.Chart(dg_pond)
+                .mark_arc(innerRadius=55, outerRadius=105, stroke="#060911", strokeWidth=2)
+                .encode(
+                    theta=alt.Theta("Valoare Piață (€):Q"),
+                    color=alt.Color("Tiker:N", sort=dg_pond["Tiker"].tolist(), scale=alt.Scale(scheme="tableau10"), legend=alt.Legend(orient="right")),
                     tooltip=[
                         alt.Tooltip("Tiker:N"),
-                        alt.Tooltip("Indicator:N"),
-                        alt.Tooltip("Procent (%):Q", format="+.1f"),
+                        alt.Tooltip("Companie:N"),
+                        alt.Tooltip("Cantitate:Q", format=".4f"),
+                        alt.Tooltip("Valoare Piață (€):Q", format=",.2f"),
+                        alt.Tooltip("Pondere (%):Q", format=".1f"),
                     ],
                 )
-                .properties(height=275)
+                .properties(height=280)
             )
-            st.altair_chart(_cfg_chart(bars_pot), use_container_width=True)
+            st.altair_chart(_cfg_chart(donut), use_container_width=True)
         else:
-            st.info("Activele selectate (ETF / ETC / Crypto) nu au ținte DCF sau estimări de preț 12L.")
+            st.info("Nu există poziții active pentru afișarea ponderii.")
+
 def render_recomandat(hr=""):
     cur_r = st.session_state.get("rec_subtab")
 
@@ -376,7 +447,7 @@ def render_recomandat(hr=""):
             _render_tabel_recomandat(df_p[df_p["Clasă"] == "Crypto"].reset_index(drop=True), "port_cry")
 
     else:
-        c_s1, c_s2 = st.columns([3, 1])
+        c_s1, c_s2 = st.columns([4.5, 2.5])
         c_s1.markdown("#### 🔍 Scanner Automat Piață XTB (45 Active de Elită)")
         doar_opp = c_s2.checkbox("Arată doar Oportunități / Reduceri", value=True)
 
