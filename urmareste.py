@@ -205,7 +205,7 @@ def render_urmareste():
 
     if lista_salvata:
         if _populeaza_isin_batch(lista_salvata):
-            gh_save(FIS_URM, pd.DataFrame(lista_salvata), "Auto-populate ISIN", sha_urm))
+            gh_save(FIS_URM, pd.DataFrame(lista_salvata), "Auto-populate ISIN", sha_urm)
 
         syms = [x["Tiker"] for x in lista_salvata]
         hist_map = _istoric_batch_2y(tuple(syms))
