@@ -73,6 +73,77 @@ def _calculeaza_curba_istorica(syms_tuple: tuple) -> pd.DataFrame:
     if op.empty or not syms_tuple:
         return pd.DataFrame()
 
+    c_tk = next((c for c in op.columns if "ticker" in str(c).lower() and op[c].notna().any()), op.columns[1])
+    c_dt = next((c for c in op.columns if "open time" in str(c).lower() and op[c].notna().any()), None)
+    if not c_dt:
+        c_dt = next((c for c in op.columns if any(w in str(c).lower() for w in ["time", "date", "data"]) and op[c].notna().any()), None)
+    if not c_dt:
+        return pd.DataFrame()
+
+    target_set = set(syms_tuple)
+    op = op.copy()
+    op["_yfs"] = op[c_tk].apply(lambda x: yf_sym(str(x).strip()))
+    op = op[op["_yfs"].isin(target_set)].copy()
+    if op.empty:
+        return pd.DataFrame()
+
+    op["_dt"] = pd.to_datetime(op[c_dt], errors="coerce").dt.tz_localize(None).dt.normalize()
+    op = op[op["_dt"].notna()].copy()
+    if op.empty:
+        return pd.DataFrame()
+
+    op["_cost_eur"] = op["pu"].where(op["pu"] > 0, op["v"] * op["pr"])
+
+    start_dt = op["_dt"].min()
+    end_dt = pd.Timestamp.now().normalize()
+    if start_dt >= end_dt:
+        start_dt = end_dt - pd.Timedelta(days=15)
+
+    idx_zile = pd.date_range(start=start_dt, end=end_dt, freq="B")
+    if len(idx_zile) == 0:
+        idx_zile = pd.date_range(start=start_dt, end=end_dt, freq="D")
+
+    syms_active = sorted(op["_yfs"].unique().tolist())
+    fx = fx_live()
+    tx_now = tbl_xtb(df_raw)
+    mon_map = {yf_sym(str(r["Tiker"]).strip()): str(r.get("Mon.", "EUR")) for _, r in tx_now.iterrows()} if not tx_now.empty else {}
+
+    close_df = pd.DataFrame(index=idx_zile)
+    for s in syms_active:
+        try:
+            hist_s = yf.Ticker(s).history(start=(start_dt - pd.Timedelta(days=7)).strftime("%Y-%m-%d"), auto_adjust=False)
+            if hist_s is not None and not hist_s.empty and "Close" in hist_s.columns:
+                ser = hist_s["Close"].dropna()
+                ser.index = pd.to_datetime(ser.index).tz_localize(None).normalize()
+                ser = ser[~ser.index.duplicated(keep="last")]
+                mon_s = mon_map.get(s, "USD" if s.endswith(".US") else ("GBP" if s.endswith(".L") else "EUR"))
+                if s.endswith(".L") and ser.iloc[-1] > 100 and mon_s == "GBP":
+                    ser = ser / 100.0
+                close_df[s] = ser.reindex(idx_zile).ffill().bfill() * fx.get(mon_s, 1.0)
+        except Exception:
+            pass
+
+    if close_df.empty:
+        return pd.DataFrame()
+
+    val_piata = pd.Series(0.0, index=idx_zile)
+    val_investit = pd.Series(0.0, index=idx_zile)
+
+    for _, lot in op.iterrows():
+        s = lot["_yfs"]
+        if s not in close_df.columns:
+            continue
+        mask = idx_zile >= lot["_dt"]
+        val_piata[mask] += float(lot["v"]) * close_df.loc[mask, s]
+        val_investit[mask] += float(lot["_cost_eur"])
+
+    out = pd.DataFrame({
+        "Data": idx_zile,
+        "Valoare Piață (€)": val_piata.round(2).values,
+        "Investit Cumulat (€)": val_investit.round(2).values,
+    })
+    return out[out["Investit Cumulat (€)"] > 0].reset_index(drop=True)
+
     c_tk = next((c for c in op.columns if "ticker" in str(c).lower() or "symbol" in str(c).lower()), op.columns[1])
     c_dt = next((c for c in op.columns if "open time" in str(c).lower()), None)
     if not c_dt:
